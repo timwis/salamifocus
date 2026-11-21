@@ -218,6 +218,8 @@ test('a task’s title and note are edited together; Tab keeps a change and Esca
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Due', { exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('radiogroup', { name: 'Repeat' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByLabel('Note')).toBeFocused();
   await page.keyboard.type('Policy 12-345');
   await page.keyboard.press('Enter');

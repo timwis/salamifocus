@@ -1,4 +1,4 @@
-import { deferredUntilColumn, dueByColumn, projectStatusColumn, unavailability, type Unavailable } from '@salamifocus/domain';
+import { deferredUntilColumn, dueByColumn, projectStatusColumn, unavailability, type RepeatMode, type Unavailable } from '@salamifocus/domain';
 
 /**
  * Selects how many of a task's children (the task aliased `t`) are unfinished, as `unfinishedChildren`,
@@ -24,10 +24,12 @@ export interface TaskState {
   projectStatus: string | null;
   /** 1 when the task itself is flagged (SQLite has no booleans). */
   flagged: number | null;
+  /** How the task repeats each month, or null when it does not. */
+  repeatMode: RepeatMode | null;
 }
 
 /** Selects a task's `TaskState`. */
-export const taskStateColumns = `t.completed_at AS "completedAt", ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged`;
+export const taskStateColumns = `t.completed_at AS "completedAt", ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged, t.repeat_mode AS "repeatMode"`;
 
 /** Why a task cannot be worked on at `now`, from its `TaskState`. */
 export function taskUnavailability(task: Partial<TaskState>, now: Date): Unavailable[] {

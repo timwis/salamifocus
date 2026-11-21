@@ -1,0 +1,100 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RepeatMode, successorId } from '@salamifocus/domain';
+import { SimulatedDevice } from '../support/device.ts';
+import { network } from '../support/network.ts';
+import { server } from '../support/server.ts';
+import { run, signIn } from '../support/web.ts';
+
+// Dates are typed, shown and repeated in the user's own time zone; London is UTC in November.
+test.use({ timezoneId: 'Europe/London' });
+test.afterEach(() => network.online());
+
+const wednesday = new Date('2026-11-18T09:00:00.000Z');
+
+async function openProject(page: Page, projectId: string) {
+  await signIn(page);
+  await page.goto(`/projects/${projectId}`);
+  await page.keyboard.press('2');
+  await page.keyboard.press('Tab');
+}
+
+/** The tasks with a title in a project, completed ones included, as the server has them. */
+async function serverTasks(projectId: string) {
+  const [outline] = await server.projects([projectId], 'everything');
+  return outline?.tasks.map((t) => ({ title: t.title, completedAt: t.completedAt, dueAt: t.dueAt })) ?? [];
+}
+
+test('a task set to repeat monthly is marked, and completing it late creates the next occurrence on its schedule', async ({ page }) => {
+  await page.clock.install({ time: wednesday });
+  const phone = await SimulatedDevice.signIn();
+  const home = `Home admin (${run})`;
+  const { projectId } = await phone.createProject(home, { position: 'a9' });
+  const { taskId } = await phone.createTask(projectId, `Pay the rent ${run}`, 'a0');
+  await phone.setDue(taskId, '2026-11-15T17:00:00.000Z');
+  await openProject(page, projectId);
+  const rows = page.getByRole('list', { name: home }).getByRole('listitem');
+  const rent = rows.filter({ hasText: `Pay the rent ${run}` });
+
+  await expect(rent).toContainText('Due Sun 15 Nov');
+
+  // Repeat is the field after the due date; the arrow keys choose how.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+  const repeat = page.getByRole('radiogroup', { name: 'Repeat' });
+  await expect(repeat).toBeFocused();
+  await expect(repeat.getByRole('radio', { name: 'Doesn’t repeat' })).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await expect(repeat.getByRole('radio', { name: 'Monthly on schedule' })).toBeChecked();
+  await page.keyboard.press('Enter');
+  await expect(rent).toContainText('Repeats monthly');
+  await expect.poll(async () => (await server.task(taskId))?.repeat).toEqual({ mode: 'fixed', timeZone: 'Europe/London', day: null });
+
+  // Done three days late: the next one is still due on the 15th.
+  await expect(rent).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(rows).toHaveCount(1);
+  await expect(rent).toContainText('Due Tue 15 Dec');
+  await expect(rent).toContainText('Repeats monthly');
+  await expect(rent).toBeFocused();
+  await expect.poll(() => serverTasks(projectId)).toEqual([
+    { title: `Pay the rent ${run}`, completedAt: expect.stringMatching(/^2026-11-18T09:00:/), dueAt: '2026-11-15T17:00:00.000Z' },
+    { title: `Pay the rent ${run}`, completedAt: null, dueAt: '2026-12-15T17:00:00.000Z' },
+  ]);
+
+  // The completed occurrence stays under Everything, with when it was done.
+  await page.keyboard.press('v');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Completed Wed 18 Nov 09:00');
+  await expect(rows.first()).toContainText('Repeats monthly');
+});
+
+test('the same occurrence completed offline here and on the phone has one next occurrence', async ({ page }) => {
+  await page.clock.install({ time: wednesday });
+  const phone = await SimulatedDevice.signIn();
+  const personal = `Personal (${run})`;
+  const { projectId } = await phone.createProject(personal, { position: 'a9V' });
+  const { taskId } = await phone.createTask(projectId, `Get a haircut ${run}`, 'a0');
+  await phone.defer(taskId, '2026-11-01T00:00:00.000Z');
+  await phone.repeat(taskId, RepeatMode.afterCompletion);
+  await openProject(page, projectId);
+  const rows = page.getByRole('list', { name: personal }).getByRole('listitem');
+  await expect(rows).toContainText(['Repeats monthly after completion']);
+
+  await network.offline();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows).toBeFocused();
+  await page.keyboard.press('Space');
+  // Shown at once, while offline: a month after today.
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(['Deferred until Fri 18 Dec']);
+  await phone.complete(taskId, '2026-11-17T12:00:00.000Z');
+  await network.online();
+
+  // The phone's completion came first, so it stands, and so does the one next occurrence it made.
+  const next = await successorId(taskId);
+  await expect.poll(async () => (await server.task(next))?.deferUntil).toBe('2026-12-17T00:00:00.000Z');
+  await expect(rows).toContainText(['Deferred until Thu 17 Dec']);
+  await expect(rows).toHaveCount(1);
+  expect((await serverTasks(projectId)).map((t) => t.completedAt)).toEqual(['2026-11-17T12:00:00.000Z', null]);
+});

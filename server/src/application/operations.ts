@@ -4,6 +4,7 @@ import type { Mutations } from './mutations.ts';
 import { organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
+import { createSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, tagOperations } from './tags.ts';
 
@@ -139,6 +140,7 @@ export interface CompleteTaskArgs {
   completedAt: string;
 }
 
+/** Completes a task. Completing a repeating one creates its next occurrence. */
 export const completeTask: OperationDefinition<CompleteTaskArgs> = {
   name: OperationName.completeTask,
   parse(input, now) {
@@ -148,9 +150,10 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
   async apply(mutations, { taskId, completedAt }) {
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
-    // Completed on two devices: the first completion stands.
+    // Completed on two devices: the first completion stands, and creates the one next occurrence.
     if (task.completed_at !== null) return;
     await mutations.update('task', taskId, { completed_at: completedAt });
+    await createSuccessor(mutations, task, completedAt);
   },
 };
 
@@ -303,7 +306,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, renameTask, createTask, editTaskNote, completeTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, renameTask, createTask, editTaskNote, completeTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

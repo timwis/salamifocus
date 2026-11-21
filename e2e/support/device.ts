@@ -1,4 +1,4 @@
-import { operationMetadata, OperationName, peopleTagColumn, scopeFolderColumn, settingsId, type FolderScope } from '@salamifocus/domain';
+import { operationMetadata, OperationName, peopleTagColumn, scopeFolderColumn, settingsId, type FolderScope, type RepeatMode } from '@salamifocus/domain';
 import { password, serverUrl } from './env.ts';
 
 /**
@@ -84,13 +84,13 @@ export class SimulatedDevice {
     return { taskId };
   }
 
-  async complete(taskId: string): Promise<void> {
+  async complete(taskId: string, completedAt = new Date().toISOString()): Promise<void> {
     await this.upload([
       {
         op: 'PATCH',
         table: 'tasks',
         id: taskId,
-        data: { completed_at: new Date().toISOString() },
+        data: { completed_at: completedAt },
         metadata: operationMetadata(OperationName.completeTask),
       },
     ]);
@@ -104,6 +104,13 @@ export class SimulatedDevice {
 
   async setDue(taskId: string, dueAt: string | null): Promise<void> {
     await this.upload([{ op: 'PATCH', table: 'tasks', id: taskId, data: { due_at: dueAt }, metadata: operationMetadata(OperationName.setTaskDue) }]);
+  }
+
+  /** Makes a task repeat monthly, counting its dates in a time zone. The server works out its next occurrence. */
+  async repeat(taskId: string, mode: RepeatMode, timeZone = 'Europe/London'): Promise<void> {
+    await this.upload([
+      { op: 'PATCH', table: 'tasks', id: taskId, data: { repeat_mode: mode, repeat_time_zone: timeZone }, metadata: operationMetadata(OperationName.setTaskRepeat) },
+    ]);
   }
 
   async flag(taskId: string): Promise<void> {

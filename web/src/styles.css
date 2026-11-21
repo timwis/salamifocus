@@ -425,6 +425,33 @@ button.check:hover {
 .resolved.invalid {
   color: #b00020;
 }
+/* Whether and how a task repeats, one choice of three */
+.repeat-field {
+  display: flex;
+  justify-self: start;
+  margin: 0.1rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.1rem;
+  outline: none;
+}
+.repeat-field:focus-within {
+  border-color: var(--accent);
+  background: #fff;
+}
+.repeat-field button {
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 0.3rem;
+  padding: 0.1rem 0.5rem;
+}
+.repeat-field button[aria-checked='true'] {
+  color: #fff;
+  background: var(--accent);
+}
 .note-field {
   font: inherit;
   font-size: 0.9rem;
@@ -565,6 +592,7 @@ nav:focus-within a[aria-current='page'] {
   line-height: 1.35rem;
 }
 .task-date,
+.task-repeat,
 .completion {
   font-size: 0.8rem;
   color: var(--muted);

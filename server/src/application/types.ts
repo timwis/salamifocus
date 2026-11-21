@@ -1,4 +1,4 @@
-import type { ActionableSidebar, FolderScope, ProjectStatus, TagNode, Unavailable } from '@salamifocus/domain';
+import type { ActionableSidebar, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
 
 export interface Actor {
   type: 'user';
@@ -48,6 +48,8 @@ export interface TaskView {
   flagged: boolean;
   /** Why the task cannot be worked on now; empty when it is available. */
   unavailable: Unavailable[];
+  /** How it repeats each month, or null when it does not. */
+  repeat: { mode: RepeatMode; timeZone: string; day: number | null } | null;
   /** In sidebar order, each with its full path. */
   tags: TagView[];
   capture: { id: string; text: string; capturedAt: string } | null;

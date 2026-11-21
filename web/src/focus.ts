@@ -5,7 +5,8 @@ import { useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
  * the region is one stop in the Tab order and arrow keys move within it).
  * While the region holds focus, focus follows `focusedKey` across re-renders,
  * including when synced data moves or replaces the row's element. It never
- * takes focus from a text field, or back from another region.
+ * takes focus from a text field or an editor (marked `data-holds-focus`), or
+ * back from another region.
  */
 export function useRovingFocus<T extends HTMLElement>(focusedKey: string | null) {
   const container = useRef<T>(null);
@@ -14,7 +15,7 @@ export function useRovingFocus<T extends HTMLElement>(focusedKey: string | null)
   useLayoutEffect(() => {
     if (!owns.current || focusedKey === null || !container.current) return;
     const active = document.activeElement;
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active?.closest('[data-holds-focus]')) return;
     const selector = `[data-key="${CSS.escape(focusedKey)}"]`;
     const target = container.current.matches(selector) ? container.current : container.current.querySelector<HTMLElement>(selector);
     if (target && active !== target) target.focus();

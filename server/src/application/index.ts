@@ -462,7 +462,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
   async function task(id: string): Promise<TaskView | null> {
     const [[row], tagRows, tree] = await Promise.all([
       sql`
-        SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, c.id AS capture_id, c.text, c.captured_at,
+        SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, t.repeat_mode, t.repeat_time_zone, t.repeat_day, c.id AS capture_id, c.text, c.captured_at,
                ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
         FROM tasks t LEFT JOIN captures c ON c.task_id = t.id
         WHERE t.id = ${id}::uuid`,
@@ -487,6 +487,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         { completedAt: row.completed_at, unfinishedChildren: row.unfinishedChildren, deferredUntil: row.deferredUntil, projectStatus: row.projectStatus },
         clock(),
       ),
+      repeat: row.repeat_mode ? { mode: row.repeat_mode, timeZone: row.repeat_time_zone, day: row.repeat_day } : null,
       tags: placedTags(tree)
         .filter((p) => tagIds.has(p.tag.id))
         .map((p) => ({ id: p.tag.id, name: p.tag.name, path: p.path })),

@@ -76,6 +76,8 @@ test('From Forecast the keyboard flags, reschedules, re-projects, retags and com
   await expect(page.getByLabel('Due', { exact: true })).toBeFocused();
   await page.getByLabel('Due', { exact: true }).fill('thu');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('radiogroup', { name: 'Repeat' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByLabel('Note')).toBeFocused();
   await expect(page.getByRole('list', { name: 'Today: Due', exact: true }).locator(`[data-key$="/${taskId}"]`)).toHaveCount(1);
   await page.keyboard.press('Escape');
@@ -116,7 +118,7 @@ test('a task being edited at midnight keeps its place until editing stops, then 
   const today = under(page, 'Today: Due').filter({ hasText: `Lock the office ${run}` });
   await today.locator('.task-meta').click();
   await page.keyboard.press('Enter');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
   await expect(page.getByLabel('Note')).toBeFocused();
   await page.keyboard.type('Check the back door');
 

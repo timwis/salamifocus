@@ -9,9 +9,11 @@ import {
   settingsId,
   titleFromCapture,
   type FolderScope,
+  type RepeatMode,
 } from '@salamifocus/domain';
 import type { Transaction } from '@powersync/web';
 import { db } from './powersync.ts';
+import { createSuccessor } from './recurrence.ts';
 
 // Every local write is a logical operation: its rows are written in one
 // transaction, each tagged with the operation, and uploaded when online. A
@@ -49,9 +51,23 @@ export function editTaskNote(taskId: string, note: string) {
   return write(OperationName.editTaskNote, 'UPDATE tasks SET note = ?, _metadata = ? WHERE id = ?', (m) => [note, m, taskId]);
 }
 
+/** Completes a task. Completing a repeating one creates its next occurrence, in the same operation. */
 export function completeTask(taskId: string) {
-  return write(OperationName.completeTask, 'UPDATE tasks SET completed_at = ?, _metadata = ? WHERE id = ?', (m) => [
-    new Date().toISOString(),
+  const metadata = operationMetadata(OperationName.completeTask);
+  const completedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    await tx.execute('UPDATE tasks SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, taskId]);
+    await createSuccessor(tx, taskId, completedAt, metadata);
+  });
+}
+
+/** Makes a task repeat monthly, counting its dates in this device's time zone, or with null stops it repeating. */
+export function setTaskRepeat(taskId: string, mode: RepeatMode | null) {
+  const timeZone = mode === null ? null : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return write(OperationName.setTaskRepeat, 'UPDATE tasks SET repeat_mode = ?, repeat_time_zone = ?, repeat_day = CASE WHEN ? IS NULL THEN NULL ELSE repeat_day END, _metadata = ? WHERE id = ?', (m) => [
+    mode,
+    timeZone,
+    mode,
     m,
     taskId,
   ]);

@@ -18,6 +18,7 @@ import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
 import { completeTask, createTask, nestTask, reopenTask, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
+import { repeatLabel } from './RepeatField.tsx';
 import { TaskEditor, type Field } from './TaskEditor.tsx';
 import { VisibilitySelector } from './VisibilitySelector.tsx';
 
@@ -393,7 +394,7 @@ export function Outline({
                       >
                         {task.title}
                       </button>
-                      {(chips.length > 0 || task.projectName || completed || blocked || deferred || paused || pastDefer || task.dueBy) && (
+                      {(chips.length > 0 || task.projectName || completed || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
                         <span className="task-meta">
                           {completed && <span className="completion">Completed {describeMoment(completed, now)}</span>}
                           {blocked && (
@@ -419,6 +420,7 @@ export function Outline({
                               Due {dateOf('due', task.dueBy)}
                             </span>
                           )}
+                          {task.repeatMode && <span className="task-repeat">{repeatLabel[task.repeatMode]}</span>}
                           {task.projectName && <span className="task-project">{task.projectName}</span>}
                           {chips.map(({ tag, path }) => (
                             <span key={tag.id} className="tag-chip" title={path.join(tagPathSeparator)}>

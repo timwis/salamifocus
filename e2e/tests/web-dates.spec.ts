@@ -155,6 +155,8 @@ test('a due date is kept apart from deferral, shown on the row, and never change
   // Without a time, a due date means 17:00.
   await expect(due).toHaveAccessibleDescription('Fri 20 Nov 2026');
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('radiogroup', { name: 'Repeat' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByLabel('Note')).toBeFocused();
   await expect(due).toHaveValue('Fri 20 Nov 2026');
   await page.keyboard.press('Escape');

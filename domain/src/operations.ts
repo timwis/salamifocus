@@ -12,6 +12,7 @@ export const OperationName = {
   setTaskDue: 'set_task_due',
   flagTask: 'flag_task',
   unflagTask: 'unflag_task',
+  setTaskRepeat: 'set_task_repeat',
   reorderTask: 'reorder_task',
   moveTask: 'move_task',
   nestTask: 'nest_task',

@@ -148,7 +148,7 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 
 ### Editing a task
 
-The task's fields, in order: title, project, tags, defer until, due, then note. Each field is saved when you leave it, except the project and tags, which are kept when you leave them and saved when you stop editing (so a task you are editing does not vanish from the outline when it gets both in the Inbox, or loses the selected tag in Tags).
+The task's fields, in order: title, project, tags, defer until, due, repeat, then note. Each field is saved when you leave it, except the project and tags, which are kept when you leave them and saved when you stop editing (so a task you are editing does not vanish from the outline when it gets both in the Inbox, or loses the selected tag in Tags).
 
 | Key | Action |
 |---|---|
@@ -166,9 +166,20 @@ The task's fields, in order: title, project, tags, defer until, due, then note. 
 | Typing in defer until or due | Shows the date it means beside the field, or **Not a date**. Counts from today: "1 week", "3 days", or 3d, 2w, 1m (a month), 1y. Also "today", "tomorrow", a weekday ("fri", "next friday") and dates ("1 Dec", "1/12", "2027-01-04"), each with an optional time ("tomorrow 9am"). Without a time, a defer date means the start of that day and a due date 17:00, in your time zone |
 | Enter or Tab in defer until or due | Save the date (and, with Enter, stop editing). Not a date: stays in the field until it is one, is emptied, or Escape abandons it. Clicking away from the editor discards it, keeping the date the field had |
 | Empty defer until or due | Clears the date |
+| ← / → or ↑ / ↓ in repeat | Choose **Doesn’t repeat**, **Monthly on schedule** or **Monthly after completion** (see [Repeating tasks](#repeating-tasks)) |
+| Enter in repeat | Save and stop editing |
 | Enter in the note | New line |
 | Cmd+Enter on macOS, Ctrl+Enter on Linux, in the note | Save and stop editing |
 | Escape | Abandon the field you are in and stop editing; fields you already left stay saved |
+
+### Repeating tasks
+
+A task can repeat monthly. Its row says **Repeats monthly** or **Repeats monthly after completion**, and completing it creates the next occurrence just after it, so the completed one stays under Everything with when it was done. The next occurrence has the same title, note, project, parent task, tags and repeat, and an unfinished copy of each task beneath it, but not the flag.
+
+- **Monthly on schedule** keeps the day of the month however late an occurrence is done: rent due on the 15th and paid on the 18th is next due on the 15th. Months missed entirely are skipped, not owed: the next occurrence is the first date on the schedule after the day it was done. A day that a month does not have falls on its last day, and later months go back to it (31 Jan, 28 Feb, 31 Mar).
+- **Monthly after completion** counts a month from the day it was done, at the same time of day.
+
+The date that repeats is the due date, or the defer date when there is no due date; the other date moves with it, the same number of days apart. With neither, the next occurrence is deferred until a month after it was done. Dates are counted in the time zone the repeat was chosen in. Completing the same occurrence on two devices, or an upload sent twice, still creates only one next occurrence.
 
 ### Editing a project's dates
 

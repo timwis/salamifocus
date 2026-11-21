@@ -144,8 +144,14 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
   },
 
   [OperationName.completeTask](entries) {
-    const { id, data } = onlyUpdate(entries, 'tasks', ['completed_at']);
+    // The completed task comes first; then the client's own copy of the next occurrence of a repeating task,
+    // which the server works out for itself.
+    const [completion, ...successor] = entries;
+    const { id, data } = onlyUpdate(completion ? [completion] : [], 'tasks', ['completed_at']);
     if (typeof data.completed_at !== 'string') throw new Malformed('A completion must set when the task was completed.');
+    if (successor.some((entry) => entry.op !== 'PUT' || (entry.table !== 'tasks' && entry.table !== 'task_tags'))) {
+      throw new Malformed('A completion only adds the next occurrence and its tags.');
+    }
     return { taskId: id, completedAt: data.completed_at };
   },
 
@@ -183,6 +189,11 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     const { id, data } = onlyUpdate(entries, 'tasks', ['flagged']);
     if (data.flagged !== 0 && data.flagged !== false) throw new Malformed('Unflagging a task must clear its flag.');
     return { taskId: id };
+  },
+
+  [OperationName.setTaskRepeat](entries) {
+    const { id, data } = onlyUpdate(entries, 'tasks', ['repeat_mode', 'repeat_time_zone', 'repeat_day']);
+    return { taskId: id, mode: changed(data, 'repeat_mode'), timeZone: changed(data, 'repeat_time_zone') };
   },
 
   [OperationName.reorderTask](entries) {

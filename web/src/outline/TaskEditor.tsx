@@ -1,11 +1,12 @@
 import { useQuery } from '@powersync/react';
-import { normaliseNote, normaliseTitle, titleFromCapture, titleProblem } from '@salamifocus/domain';
+import { normaliseNote, normaliseTitle, titleFromCapture, titleProblem, type RepeatMode } from '@salamifocus/domain';
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useFolders, useProjects } from '../projects/data.tsx';
 import type { Tags } from '../tags/data.tsx';
-import { createProjectForTask, deferTask, editTaskNote, moveTask, renameTask, setTaskDue, tagTask, untagTask } from '../writes.ts';
+import { createProjectForTask, deferTask, editTaskNote, moveTask, renameTask, setTaskDue, setTaskRepeat, tagTask, untagTask } from '../writes.ts';
 import { DateField, useDateFields } from './DateField.tsx';
 import { ProjectField, type NewProject } from './ProjectField.tsx';
+import { RepeatField } from './RepeatField.tsx';
 import { TagsField } from './TagsField.tsx';
 
 export interface EditableTask {
@@ -16,13 +17,14 @@ export interface EditableTask {
   tagIds: readonly string[];
   deferUntil?: string | null;
   dueAt?: string | null;
+  repeatMode?: RepeatMode | null;
 }
 
 type DateFieldName = 'defer' | 'due';
 
-export type Field = 'title' | 'project' | 'tags' | DateFieldName | 'note';
+export type Field = 'title' | 'project' | 'tags' | DateFieldName | 'repeat' | 'note';
 
-const fieldOrder: Field[] = ['title', 'project', 'tags', 'defer', 'due', 'note'];
+const fieldOrder: Field[] = ['title', 'project', 'tags', 'defer', 'due', 'repeat', 'note'];
 
 const dateFields: Record<DateFieldName, { label: string; placeholder: string; write: (taskId: string, value: string | null) => Promise<void> }> = {
   defer: { label: 'Defer until', placeholder: 'Defer', write: deferTask },
@@ -35,7 +37,7 @@ const savedOnClose = new Set<Field>(['project', 'tags']);
 
 /**
  * Edits a task in place. Each field's change is kept when the user leaves it
- * (the title, dates and note are saved then, the project and tags on closing), so
+ * (the title, dates, repeat and note are saved then, the project and tags on closing), so
  * Tab moves on with the change kept, and Escape abandons only the field being
  * edited. Leaving the editor (Enter in the title or an empty project or tags
  * field, Cmd/Ctrl+Enter in the note, or focus moving elsewhere) closes it.
@@ -46,6 +48,7 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
   const [projectId, setProjectId] = useState(task.projectId);
   const [newProject, setNewProject] = useState<NewProject | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([...task.tagIds]);
+  const [repeatMode, setRepeatMode] = useState(task.repeatMode ?? null);
   const dates = useDateFields({ defer: task.deferUntil ?? null, due: task.dueAt ?? null }, (field, value) => void dateFields[field].write(task.id, value));
   const [problem, setProblem] = useState<string | null>(null);
   const projects = useProjects();
@@ -61,6 +64,7 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
     tags: useRef<HTMLInputElement>(null),
     defer: useRef<HTMLInputElement>(null),
     due: useRef<HTMLInputElement>(null),
+    repeat: useRef<HTMLDivElement>(null),
     note: useRef<HTMLTextAreaElement>(null),
   };
   // What is typed, and what has been saved, without waiting for a re-render.
@@ -70,12 +74,14 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
     projectId: task.projectId,
     newProject: null as NewProject | null,
     tags: [...task.tagIds],
+    repeatMode: task.repeatMode ?? null,
   });
   const saved = useRef({
     title: task.title,
     note: normaliseNote(task.note ?? ''),
     projectId: task.projectId,
     tags: [...task.tagIds],
+    repeatMode: task.repeatMode ?? null,
   });
   const closed = useRef(false);
 
@@ -104,6 +110,11 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
       void editTaskNote(task.id, next);
     } else if (field === 'defer' || field === 'due') {
       dates.save(field);
+    } else if (field === 'repeat') {
+      const next = typed.current.repeatMode;
+      if (next === saved.current.repeatMode) return;
+      saved.current.repeatMode = next;
+      void setTaskRepeat(task.id, next);
     } else if (field === 'project') {
       const next = typed.current.projectId;
       if (next === saved.current.projectId) return;
@@ -169,6 +180,11 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
     onFieldKeyDown(field, event);
   }
 
+  function onRepeatKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Enter') return event.stopPropagation(), close();
+    onFieldKeyDown('repeat', event);
+  }
+
   function onNoteKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) return close();
     onFieldKeyDown('note', event);
@@ -181,7 +197,7 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
   }
 
   return (
-    <div className="task-editor" ref={container} onBlur={onBlur} onClick={(event) => event.stopPropagation()}>
+    <div className="task-editor" data-holds-focus ref={container} onBlur={onBlur} onClick={(event) => event.stopPropagation()}>
       <span className="editor">
         <input
           ref={fields.title}
@@ -235,6 +251,15 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
           />
         ))}
       </span>
+      <RepeatField
+        value={repeatMode}
+        inputRef={fields.repeat}
+        onChange={(mode) => {
+          typed.current.repeatMode = mode;
+          setRepeatMode(mode);
+        }}
+        onKeyDown={onRepeatKeyDown}
+      />
       <textarea
         ref={fields.note}
         aria-label="Note"

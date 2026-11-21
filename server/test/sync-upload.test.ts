@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { operationMetadata, OperationName, settingsId } from '@salamifocus/domain';
+import { operationMetadata, OperationName, settingsId, successorId } from '@salamifocus/domain';
 import { createHarness, createHttpHarness, type Harness } from './harness.ts';
 
 let h: Harness;
@@ -275,6 +275,36 @@ describe('uploading a client transaction', () => {
     const another = operationMetadata(OperationName.reopenTask);
     const [renamed] = await upload([patch(child, OperationName.reopenTask, { completed_at: null }, another), patch(parent, OperationName.reopenTask, { title: 'x' }, another)]);
     assert.equal(renamed?.code, 'malformed_operation');
+  });
+
+  it('makes a task repeat, and completes it with the client’s own copy of its next occurrence', async () => {
+    const { taskId, entries } = captureTransaction('pay the window cleaner');
+    await upload(entries);
+    const patch = (op: OperationName, data: Record<string, unknown>, metadata = operationMetadata(op)) => ({ op: 'PATCH', table: 'tasks', id: taskId, data, metadata });
+    await upload([patch(OperationName.setTaskDue, { due_at: '2026-11-20T17:00:00.000Z' })]);
+
+    assert.deepEqual((await upload([patch(OperationName.setTaskRepeat, { repeat_mode: 'fixed', repeat_time_zone: 'Europe/London' })])).map((r) => r.outcome), ['applied']);
+    assert.deepEqual((await upload([patch(OperationName.setTaskRepeat, { repeat_mode: 'after_completion' })])).map((r) => r.outcome), ['applied']);
+    assert.deepEqual((await h.application.task(taskId))?.repeat, { mode: 'after_completion', timeZone: 'Europe/London', day: null });
+    const [refused] = await upload([patch(OperationName.setTaskRepeat, { repeat_mode: 'fixed', title: 'x' })]);
+    assert.equal(refused?.code, 'malformed_operation');
+
+    const next = await successorId(taskId);
+    const metadata = operationMetadata(OperationName.completeTask);
+    const completion = [
+      patch(OperationName.completeTask, { completed_at: '2026-11-20T09:00:00.000Z' }, metadata),
+      { op: 'PUT', table: 'tasks', id: next, data: { title: 'pay the window cleaner', due_at: '2026-12-20T17:00:00.000Z' }, metadata },
+    ];
+    assert.deepEqual((await upload(completion)).map((r) => r.outcome), ['applied']);
+    assert.equal((await h.application.task(next))?.dueAt, '2026-12-20T17:00:00.000Z');
+    // A retry after a lost acknowledgement changes nothing.
+    assert.deepEqual((await upload(completion)).map((r) => r.duplicate), [true]);
+    const another = operationMetadata(OperationName.completeTask);
+    const [malformed] = await upload([
+      { ...patch(OperationName.completeTask, { completed_at: '2026-12-20T09:00:00.000Z' }, another), id: next },
+      { op: 'PATCH', table: 'tasks', id: taskId, data: { title: 'x' }, metadata: another },
+    ]);
+    assert.equal(malformed?.code, 'malformed_operation');
   });
 
   it('sets and clears a due date', async () => {
