@@ -307,6 +307,25 @@ describe('uploading a client transaction', () => {
     assert.equal(malformed?.code, 'malformed_operation');
   });
 
+  it('reopens a repeating task with the client’s own copy of taking its untouched next occurrence away', async () => {
+    const { taskId, entries } = captureTransaction('water the hanging baskets');
+    await upload(entries);
+    const patch = (op: OperationName, data: Record<string, unknown>, metadata = operationMetadata(op)) => ({ op: 'PATCH', table: 'tasks', id: taskId, data, metadata });
+    await upload([patch(OperationName.setTaskRepeat, { repeat_mode: 'after_completion', repeat_time_zone: 'Europe/London' })]);
+    await upload([patch(OperationName.completeTask, { completed_at: '2026-11-20T09:00:00.000Z' })]);
+    const next = await successorId(taskId);
+    assert.notEqual(await h.application.task(next), null);
+
+    const metadata = operationMetadata(OperationName.reopenTask);
+    const results = await upload([patch(OperationName.reopenTask, { completed_at: null }, metadata), { op: 'DELETE', table: 'tasks', id: next, metadata }]);
+
+    assert.deepEqual(results.map((r) => r.outcome), ['applied']);
+    assert.equal(await h.application.task(next), null);
+    const another = operationMetadata(OperationName.reopenTask);
+    const [refused] = await upload([patch(OperationName.reopenTask, { completed_at: null }, another), { op: 'DELETE', table: 'projects', id: crypto.randomUUID(), metadata: another }]);
+    assert.equal(refused?.code, 'malformed_operation');
+  });
+
   it('sets and clears a due date', async () => {
     const { taskId, entries } = captureTransaction('file the tax return');
     await upload(entries);

@@ -11,7 +11,7 @@ import {
   Unavailable,
   Visibility,
 } from '@salamifocus/domain';
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { taskUnavailability, type TaskState } from '../queries.ts';
@@ -70,14 +70,13 @@ type Editing =
   | { mode: 'draft'; groupId: string; parentId: string | null; depth: number; after: string | null; before: string | null; returnTo: string | null };
 
 const EMPTY = 'empty';
+const CONFIRM_REOPEN = 'confirm-reopen';
 const headingKey = (group: OutlineGroup) => `group:${group.id}`;
 const taskKey = (group: OutlineGroup, taskId: string) => `${group.id}/${taskId}`;
 const hasHeadingRow = (group: OutlineGroup) => group.heading !== null && !group.section;
 
 const parentOf = (task: OutlineTask) => task.parentId ?? null;
 
-/** Completes an unfinished task, or marks a completed one (shown under Everything) unfinished again. */
-const toggleCompletion = (task: OutlineTask) => (task.completedAt ? reopenTask(task.id) : completeTask(task.id));
 const toggleFlag = (task: OutlineTask) => toggleTaskFlag(task.id);
 const depthOf = (task: OutlineTask) => task.depth ?? 1;
 const siblingsOf = (group: OutlineGroup, parentId: string | null) => group.tasks.filter((t) => parentOf(t) === parentId);
@@ -145,6 +144,8 @@ export function Outline({
       }),
   );
   const [editing, setEditing] = useState<Editing | null>(null);
+  // A repeating task being reopened whose next occurrence has been changed since: both are kept, if the user agrees.
+  const [confirmingReopen, setConfirmingReopen] = useState<{ rowKey: string; taskId: string } | null>(null);
   const focused = rows[current.index] ?? null;
   // Rows change when a defer or due date passes, with nothing in the data changing.
   const now = useNow(groups.flatMap((g) => [g.project?.deferUntil, g.project?.dueAt, ...g.tasks.flatMap((t) => [t.deferredUntil, t.dueBy])]));
@@ -156,7 +157,25 @@ export function Outline({
   }, [editedTaskGone]);
   const editedTaskId = editing?.mode === 'task' ? editing.taskId : null;
   useEffect(() => onEditing?.(editedTaskId), [onEditing, editedTaskId]);
-  const roving = useRovingFocus<HTMLDivElement>(editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));
+  const roving = useRovingFocus<HTMLDivElement>(confirmingReopen ? CONFIRM_REOPEN : editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));
+
+  /** Completes an unfinished task, or marks a completed one (shown under Everything) unfinished again. */
+  async function toggleCompletion(key: string, task: OutlineTask) {
+    if (!task.completedAt) return completeTask(task.id);
+    if ((await reopenTask(task.id)) === 'successor_changed') {
+      roving.claim();
+      current.set(key);
+      setConfirmingReopen({ rowKey: key, taskId: task.id });
+    }
+  }
+
+  function finishReopen(keepBoth: boolean) {
+    if (!confirmingReopen) return;
+    setConfirmingReopen(null);
+    roving.claim();
+    current.set(confirmingReopen.rowKey);
+    if (keepBoth) void reopenTask(confirmingReopen.taskId, true);
+  }
 
   function focusRow(index: number) {
     const row = rows[Math.max(0, Math.min(index, rows.length - 1))];
@@ -281,7 +300,7 @@ export function Outline({
         return handled(), startDraft();
       case ' ':
         if (focused?.kind !== 'task') return;
-        return handled(), void toggleCompletion(focused.task);
+        return handled(), void toggleCompletion(focused.key, focused.task);
       case 'f':
         if (focused?.kind !== 'task') return;
         return handled(), void toggleFlag(focused.task);
@@ -374,7 +393,7 @@ export function Outline({
                   aria-label={completed ? `Mark ${task.title} unfinished` : `Complete ${task.title}`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    void toggleCompletion(task);
+                    void toggleCompletion(key, task);
                   }}
                 />
                 {editing?.mode === 'task' && editing.rowKey === key ? (
@@ -428,6 +447,9 @@ export function Outline({
                             </span>
                           ))}
                         </span>
+                      )}
+                      {confirmingReopen?.rowKey === key && (
+                        <ConfirmReopen onDone={finishReopen} onLeave={() => setConfirmingReopen(null)} />
                       )}
                     </div>
                     {task.note ? <span className="note-mark" role="img" aria-label="Has a note" title={task.note} /> : null}
@@ -539,6 +561,36 @@ function withSections(groups: readonly OutlineGroup[], rendered: readonly ReactN
     );
   }
   return out;
+}
+
+/** Asks before reopening a repeating task whose next occurrence has been changed, which is then kept as well. */
+function ConfirmReopen({ onDone, onLeave }: { onDone: (keepBoth: boolean) => void; onLeave: () => void }) {
+  const id = useId();
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={id}
+      className="confirm-reopen"
+      onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') onDone(false);
+      }}
+      onBlur={(event: FocusEvent) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && !event.currentTarget.contains(next)) onLeave();
+      }}
+    >
+      <span id={id}>Its next occurrence has been changed since, so it will stay. Reopen this one as well?</span>
+      <button type="button" data-key={CONFIRM_REOPEN} onClick={() => onDone(true)}>
+        Reopen and keep both
+      </button>
+      <button type="button" onClick={() => onDone(false)}>
+        Cancel
+      </button>
+    </div>
+  );
 }
 
 const indentBy = (depth: number) => (depth > 1 ? { paddingLeft: `${0.5 + (depth - 1) * 1.5}rem` } : undefined);

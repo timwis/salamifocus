@@ -1,4 +1,4 @@
-import { planSuccessor, positionBetween, successorId, type OccurrenceTask, type PlannedTask, type RepeatMode } from '@salamifocus/domain';
+import { planSuccessor, positionBetween, successorId, successorUntouched, type OccurrenceTask, type PlannedTask, type RepeatMode } from '@salamifocus/domain';
 import type { Transaction } from '@powersync/web';
 
 // The client's copy of what completing a repeating task creates, worked out as the server does
@@ -90,4 +90,32 @@ export async function createSuccessor(tx: Transaction, taskId: string, completed
       await tx.execute('INSERT INTO task_tags (id, task_id, tag_id, _metadata) VALUES (?, ?, ?, ?)', [link.id, planned.id, link.tagId, metadata]);
     }
   }
+}
+
+/**
+ * What reopening a completed task does to the next occurrence its completion created: nothing when there is
+ * none, take it away (with the copies beneath it) when it is untouched, or keep it when
+ * something has been done to it since, as the server decides.
+ */
+export async function reopenedSuccessor(
+  tx: Transaction,
+  taskId: string,
+): Promise<{ kind: 'none' } | { kind: 'untouched'; taskIds: string[] } | { kind: 'changed' }> {
+  const { completed_at: completedAt } = (await tx.getOptional<{ completed_at: string | null }>('SELECT completed_at FROM tasks WHERE id = ?', [taskId])) ?? {};
+  const id = await successorId(taskId);
+  const successor = await tx.getOptional<TaskRow & { completed_at: string | null; flagged: number | null }>(
+    `SELECT ${columns}, completed_at, flagged FROM tasks WHERE id = ?`,
+    [id],
+  );
+  const plan = completedAt ? await successorPlan(tx, taskId, completedAt) : null;
+  if (!successor || !plan) return { kind: 'none' };
+  const below = await tx.getAll<TaskRow & { completed_at: string | null; flagged: number | null }>(
+    `WITH RECURSIVE beneath(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id)
+     SELECT ${columns}, completed_at, flagged FROM tasks WHERE id IN (SELECT id FROM beneath)`,
+    [id],
+  );
+  const tree = [successor, ...below];
+  const current = await Promise.all(tree.map(async (row) => ({ ...(await occurrenceOf(tx, row)), completedAt: row.completed_at, flagged: row.flagged })));
+  if (!successorUntouched(plan, current)) return { kind: 'changed' };
+  return { kind: 'untouched', taskIds: tree.map((t) => t.id) };
 }

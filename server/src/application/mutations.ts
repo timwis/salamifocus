@@ -95,7 +95,7 @@ export class Mutations {
     this.#changes.push({ entity, entityId: id, kind: 'update', before, after });
   }
 
-  /** Deletes a row if it is there, keeping what it held. Only link rows (a tag on a task) are deleted. */
+  /** Deletes a row if it is there, keeping what it held. Only link rows (a tag on a task) and untouched next occurrences are deleted. */
   async delete(entity: Entity, id: string): Promise<void> {
     const [current] = await this.#tx<Row[]>`DELETE FROM ${this.#tx(tables[entity])} WHERE id = ${id} RETURNING *`;
     if (!current) return;

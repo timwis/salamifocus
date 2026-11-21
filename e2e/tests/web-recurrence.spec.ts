@@ -98,3 +98,54 @@ test('the same occurrence completed offline here and on the phone has one next o
   await expect(rows).toHaveCount(1);
   expect((await serverTasks(projectId)).map((t) => t.completedAt)).toEqual(['2026-11-17T12:00:00.000Z', null]);
 });
+
+test('marking a completed occurrence unfinished takes away its untouched next one, and asks when it has changed', async ({ page }) => {
+  await page.clock.install({ time: wednesday });
+  const phone = await SimulatedDevice.signIn();
+  const home = `Bills (${run})`;
+  const { projectId } = await phone.createProject(home, { position: 'a9k' });
+  const { taskId: water } = await phone.createTask(projectId, `Pay the water bill ${run}`, 'a0');
+  const { taskId: phoneBill } = await phone.createTask(projectId, `Pay the phone bill ${run}`, 'a1');
+  for (const taskId of [water, phoneBill]) {
+    await phone.setDue(taskId, '2026-11-20T17:00:00.000Z');
+    await phone.repeat(taskId, RepeatMode.fixed);
+    await phone.complete(taskId, '2026-11-18T08:00:00.000Z');
+  }
+  // The phone bill's next occurrence has been worked on since.
+  await phone.rename(await successorId(phoneBill), `Pay the phone bill (new tariff) ${run}`);
+  await openProject(page, projectId);
+  await page.keyboard.press('v');
+  const rows = page.getByRole('list', { name: home }).getByRole('listitem');
+  await expect(rows).toHaveCount(4);
+
+  // Untouched: reopening the water bill takes its next occurrence away.
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toContainText('Completed Wed 18 Nov 08:00');
+  await page.keyboard.press('Space');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).not.toContainText('Completed');
+  await expect.poll(async () => server.task(await successorId(water))).toBeNull();
+
+  // Changed: reopening the phone bill asks first, and Escape leaves it completed.
+  await page.keyboard.press('ArrowDown');
+  const bill = rows.filter({ hasText: `Pay the phone bill ${run}` });
+  await expect(bill).toBeFocused();
+  await page.keyboard.press('Space');
+  const ask = page.getByRole('alertdialog');
+  await expect(ask).toContainText('Its next occurrence has been changed since, so it will stay.');
+  await expect(ask.getByRole('button', { name: 'Reopen and keep both' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  await expect(bill).toBeFocused();
+  await expect(bill).toContainText('Completed');
+
+  await page.keyboard.press('Space');
+  await expect(ask.getByRole('button', { name: 'Reopen and keep both' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(ask).toHaveCount(0);
+  await expect(bill).not.toContainText('Completed');
+  await expect(bill).toBeFocused();
+  await expect(rows).toHaveCount(3);
+  await expect.poll(async () => (await server.task(phoneBill))?.completedAt).toBeNull();
+  expect((await server.task(await successorId(phoneBill)))?.title).toBe(`Pay the phone bill (new tariff) ${run}`);
+});

@@ -157,12 +157,13 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
 
   [OperationName.reopenTask](entries) {
     // The reopened task comes first; then the client's own copy of reopening the completed tasks it is beneath,
-    // which the server works out for itself.
+    // and of taking away untouched next occurrences, which the server works out for itself.
     const [reopen] = entries;
     const { id } = onlyUpdate(reopen ? [reopen] : [], 'tasks', ['completed_at']);
     for (const entry of entries) {
+      if (entry.op === 'DELETE' && (entry.table === 'tasks' || entry.table === 'task_tags')) continue;
       if (entry.op !== 'PATCH' || entry.table !== 'tasks' || onlyColumns(entry, ['completed_at']).completed_at !== null) {
-        throw new Malformed('Reopening a task must only clear when tasks were completed.');
+        throw new Malformed('Reopening a task must only clear when tasks were completed, and remove next occurrences.');
       }
     }
     return { taskId: id };

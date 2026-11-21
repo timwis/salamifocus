@@ -4,7 +4,7 @@ import type { Mutations } from './mutations.ts';
 import { organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
-import { createSuccessor, setTaskRepeat } from './recurrence.ts';
+import { createSuccessor, removeUntouchedSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, tagOperations } from './tags.ts';
 
@@ -163,7 +163,9 @@ export interface ReopenTaskArgs {
 
 /**
  * Marks a completed task unfinished again, and with it any completed task it is beneath, since a task cannot be
- * done while one of its prerequisites is not. Each completion stays in its task's history.
+ * done while one of its prerequisites is not. Each completion stays in its task's history. A reopened repeating
+ * task's next occurrence is taken away if nothing has been done to it since; otherwise both are kept (a client
+ * asks the user first).
  */
 export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
   name: OperationName.reopenTask,
@@ -177,12 +179,16 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     // Reopened on two devices: the first reopening stands.
     if (task.completed_at === null) return;
     await mutations.update('task', taskId, { completed_at: null });
+    await removeUntouchedSuccessor(mutations, task);
     const seen = new Set([taskId]);
     for (let parentId = task.parent_id as string | null; parentId !== null && !seen.has(parentId); ) {
       seen.add(parentId);
       const parent = await mutations.read('task', parentId);
       if (!parent) break;
-      if (parent.completed_at !== null) await mutations.update('task', parentId, { completed_at: null });
+      if (parent.completed_at !== null) {
+        await mutations.update('task', parentId, { completed_at: null });
+        await removeUntouchedSuccessor(mutations, parent);
+      }
       parentId = parent.parent_id as string | null;
     }
   },

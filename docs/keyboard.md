@@ -140,7 +140,7 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 | P | Edit the task's project |
 | T | Edit the task's tags |
 | F | Flag the task, or take its flag away if it is flagged. A flag says you intend to do the task now; it stays while the task is deferred or blocked, and the tasks beneath it are not flagged with it. Flagged rows show an orange flag at their end, which can be clicked to do the same |
-| Space | Complete the task. It leaves the outline (except under Everything) and the row now in its place becomes current. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it |
+| Space | Complete the task. It leaves the outline (except under Everything) and the row now in its place becomes current. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |
 | Alt+↑ / Alt+↓ | Move the task, with its children, up or down among its siblings. The order is for your reading only; it never makes one task wait for another |
 | Alt+→ | Indent: make the task a prerequisite of the task above it at the same level (it becomes that task's last child). Its own children come with it |
 | Alt+← | Outdent: move the task out of its parent, to just after it. Its own children come with it |
@@ -180,6 +180,8 @@ A task can repeat monthly. Its row says **Repeats monthly** or **Repeats monthly
 - **Monthly after completion** counts a month from the day it was done, at the same time of day.
 
 The date that repeats is the due date, or the defer date when there is no due date; the other date moves with it, the same number of days apart. With neither, the next occurrence is deferred until a month after it was done. Dates are counted in the time zone the repeat was chosen in. Completing the same occurrence on two devices, or an upload sent twice, still creates only one next occurrence.
+
+Marking a completed occurrence unfinished again takes its next occurrence away, with the copies beneath it, as long as nothing has been done to them since (moving it among its siblings aside). If something has, you are asked first, and both are kept. An occurrence has only one next occurrence: completing it again after that creates no other.
 
 ### Editing a project's dates
 

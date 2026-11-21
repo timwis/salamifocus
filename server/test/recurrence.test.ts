@@ -160,4 +160,52 @@ describe('monthly recurrence', () => {
     await complete(plants, '2026-11-20T08:00:00.000Z');
     assert.equal(await h.application.task(await successorId(plants)), null);
   });
+  it('reopening a completed occurrence takes away its next one, and the copies beneath it, if they are untouched', async () => {
+    const home = await project('Home admin');
+    const bills = await tag('Bills');
+    const rent = await addTask(home, 'Pay the rent', { tags: [bills] });
+    await addTask(home, 'Check the statement', { parentId: rent });
+    await perform(OperationName.setTaskDue, { taskId: rent, dueAt: '2026-11-15T17:00:00.000Z' });
+    await repeat(rent, RepeatMode.fixed);
+    await complete(rent, '2026-11-15T09:00:00.000Z');
+    const next = await successorId(rent);
+    // Moving it among its siblings does not count as working on it.
+    await perform(OperationName.reorderTask, { taskId: next, position: 'Zz' });
+
+    assert.equal(await perform(OperationName.reopenTask, { taskId: rent }), 'applied');
+
+    assert.equal(await h.application.task(next), null);
+    const [everything] = await h.application.projects([home], Visibility.everything);
+    assert.deepEqual(
+      everything?.tasks.map((t) => [t.title, t.completedAt]),
+      [
+        ['Pay the rent', null],
+        ['Check the statement', null],
+      ],
+    );
+    const removal = (await h.application.history(next)).at(-1);
+    assert.deepEqual([removal?.operation, removal?.changes.map((c) => c.kind)], [OperationName.reopenTask, ['delete', 'delete']]);
+
+    // Completing it again creates the next occurrence afresh.
+    await complete(rent, '2026-11-16T09:00:00.000Z');
+    assert.equal((await h.application.task(next))?.dueAt, '2026-12-15T17:00:00.000Z');
+  });
+
+  it('keeps both occurrences when the next one has been changed since, and creates no second one later', async () => {
+    const home = await project('Home admin');
+    const rent = await addTask(home, 'Pay the rent');
+    await perform(OperationName.setTaskDue, { taskId: rent, dueAt: '2026-11-15T17:00:00.000Z' });
+    await repeat(rent, RepeatMode.fixed);
+    await complete(rent, '2026-11-15T09:00:00.000Z');
+    const next = await successorId(rent);
+    await perform(OperationName.editTaskNote, { taskId: next, note: 'The rent goes up this month' });
+
+    assert.equal(await perform(OperationName.reopenTask, { taskId: rent }), 'applied');
+    const [remaining] = await h.application.projects([home]);
+    assert.deepEqual(remaining?.tasks.map((t) => [t.id, t.note]), [[rent, ''], [next, 'The rent goes up this month']]);
+
+    await complete(rent, '2026-11-16T09:00:00.000Z');
+    const [after] = await h.application.projects([home]);
+    assert.deepEqual(after?.tasks.map((t) => t.id), [next]);
+  });
 });

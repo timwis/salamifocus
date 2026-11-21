@@ -13,7 +13,7 @@ import {
 } from '@salamifocus/domain';
 import type { Transaction } from '@powersync/web';
 import { db } from './powersync.ts';
-import { createSuccessor } from './recurrence.ts';
+import { createSuccessor, reopenedSuccessor } from './recurrence.ts';
 
 // Every local write is a logical operation: its rows are written in one
 // transaction, each tagged with the operation, and uploaded when online. A
@@ -73,19 +73,32 @@ export function setTaskRepeat(taskId: string, mode: RepeatMode | null) {
   ]);
 }
 
-/** Marks a completed task unfinished again, and any completed task it is beneath, as the server does. */
-export function reopenTask(taskId: string) {
+/**
+ * Marks a completed task unfinished again, and any completed task it is beneath, as the server does. A reopened
+ * repeating task's untouched next occurrence is taken away. If one has been changed since, nothing is written and
+ * this says so, unless `keepChanged` says to reopen anyway and keep both.
+ */
+export function reopenTask(taskId: string, keepChanged = false): Promise<'reopened' | 'successor_changed'> {
   const metadata = operationMetadata(OperationName.reopenTask);
   return db.writeTransaction(async (tx) => {
-    await tx.execute('UPDATE tasks SET completed_at = NULL, _metadata = ? WHERE id = ?', [metadata, taskId]);
     const above = await tx.getAll<{ id: string }>(
       `WITH RECURSIVE up(id, parent_id) AS (SELECT id, parent_id FROM tasks WHERE id = ? UNION SELECT t.id, t.parent_id FROM tasks t JOIN up ON t.id = up.parent_id)
        SELECT up.id FROM up JOIN tasks t ON t.id = up.id WHERE up.id != ? AND t.completed_at IS NOT NULL`,
       [taskId, taskId],
     );
-    for (const { id } of above) {
-      await tx.execute('UPDATE tasks SET completed_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
+    const reopened = [taskId, ...above.map((t) => t.id)];
+    const removed: string[] = [];
+    for (const id of reopened) {
+      const successor = await reopenedSuccessor(tx, id);
+      if (successor.kind === 'changed' && !keepChanged) return 'successor_changed';
+      if (successor.kind === 'untouched') removed.push(...successor.taskIds);
     }
+    for (const id of reopened) await tx.execute('UPDATE tasks SET completed_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
+    for (const id of removed) {
+      await tx.execute('UPDATE task_tags SET _deleted = TRUE, _metadata = ? WHERE task_id = ?', [metadata, id]);
+      await tx.execute('UPDATE tasks SET _deleted = TRUE, _metadata = ? WHERE id = ?', [metadata, id]);
+    }
+    return 'reopened';
   });
 }
 

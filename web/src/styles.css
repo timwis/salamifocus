@@ -602,6 +602,18 @@ nav:focus-within a[aria-current='page'] {
   color: #c62828;
   font-weight: 600;
 }
+.confirm-reopen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0.4rem 0.4rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.85rem;
+  border: 1px solid #9a5b00;
+  border-radius: 0.4rem;
+  background: #fff8ec;
+}
 .task-row.completed .task-title {
   color: var(--muted);
   text-decoration: line-through;

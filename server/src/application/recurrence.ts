@@ -5,6 +5,8 @@ import {
   positionBetween,
   repeatModes,
   successorId,
+  successorUntouched,
+  type CurrentTask,
   type OccurrenceTask,
   type PlannedTask,
   type RepeatMode,
@@ -126,5 +128,31 @@ export async function createSuccessor(mutations: Mutations, task: Row, completed
       repeat_day: planned.repeatDay,
     });
     for (const link of planned.tags) await mutations.create('task_tag', link.id, { task_id: planned.id, tag_id: link.tagId });
+  }
+}
+
+/**
+ * When a repeating task is reopened, takes away the next occurrence its completion created (with the copies
+ * beneath it), as long as nothing has been done to them since; otherwise both are kept. The caller has read the
+ * task, still completed.
+ */
+export async function removeUntouchedSuccessor(mutations: Mutations, task: Row): Promise<void> {
+  if (task.repeat_mode === null || task.repeat_time_zone === null || task.completed_at === null) return;
+  await mutations.lock('task-hierarchy');
+  const successor = await mutations.read('task', await successorId(task.id as string));
+  if (!successor) return;
+  const tree = [successor, ...beneathOf(successor.id as string, await mutations.list('task', { column: 'project_id', value: successor.project_id as string | null }))];
+  const current: CurrentTask[] = await Promise.all(
+    tree.map(async (t) => ({
+      ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)),
+      completedAt: t.completed_at as string | null,
+      flagged: t.flagged as boolean,
+    })),
+  );
+  if (!successorUntouched(await successorPlan(mutations, task, task.completed_at as string), current)) return;
+  // The deepest first, as a task's children refer to it.
+  for (const t of tree.reverse()) {
+    for (const link of await mutations.list('task_tag', { column: 'task_id', value: t.id as string })) await mutations.delete('task_tag', link.id as string);
+    await mutations.delete('task', t.id as string);
   }
 }
