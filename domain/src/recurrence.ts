@@ -2,7 +2,7 @@ import { comparePositions } from './positions.ts';
 
 // A repeating task repeats monthly, on a fixed schedule or a month after it is completed. Completing it creates
 // its next occurrence. Defer and due dates are instants (ADR 0005), but "a month later" is a date on the calendar,
-// so a rule keeps the time zone it was set in, and every client works out the same dates wherever it runs.
+// so a rule keeps the time zone it was set in, and every client works out the same dates wherever it runs (ADR 0006).
 
 export const RepeatMode = {
   /** On a schedule: the next occurrence falls on the anchor's day of the month, however late this one is completed. */
