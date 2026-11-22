@@ -130,6 +130,31 @@ describe('monthly recurrence', () => {
     );
   });
 
+  it('copies a repeating task beneath a repeating one once, however many times it has repeated', async () => {
+    const car = await project('Car');
+    const service = await addTask(car, 'Service the car');
+    await perform(OperationName.setTaskDue, { taskId: service, dueAt: '2026-12-31T17:00:00.000Z' });
+    await repeat(service, RepeatMode.fixed);
+    const tyres = await addTask(car, 'Check the tyres', { parentId: service });
+    await perform(OperationName.setTaskDue, { taskId: tyres, dueAt: '2026-10-20T16:00:00.000Z' }); // 17:00 British Summer Time
+    await repeat(tyres, RepeatMode.fixed);
+    await complete(tyres, '2026-10-20T09:00:00.000Z');
+    await complete(await successorId(tyres), '2026-11-20T09:00:00.000Z');
+
+    await complete(service, '2026-12-30T09:00:00.000Z');
+
+    const [remaining] = await h.application.projects([car]);
+    assert.deepEqual(
+      remaining?.tasks.map((t) => [t.title, t.depth, t.dueAt]),
+      [
+        ['Service the car', 1, '2027-01-31T17:00:00.000Z'],
+        ['Check the tyres', 2, '2027-01-20T17:00:00.000Z'],
+        // December's, still to do beneath the completed occurrence.
+        ['Check the tyres', 1, '2026-12-20T17:00:00.000Z'],
+      ],
+    );
+  });
+
   it('creates one next occurrence when the same occurrence is completed on two devices, or its upload is retried', async () => {
     const home = await project('Home admin');
     const bins = await addTask(home, 'Clean the bins');

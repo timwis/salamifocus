@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nameBasedId, nextOccurrence, planSuccessor, RepeatMode, successorUntouched, upcomingOccurrences, type CurrentTask, type OccurrenceTask, type RepeatingDates } from './recurrence.ts';
+import { nameBasedId, nextOccurrence, planSuccessor, RepeatMode, successorId, successorUntouched, upcomingOccurrences, type CurrentTask, type OccurrenceTask, type RepeatingDates } from './recurrence.ts';
 
 const london = 'Europe/London';
 
@@ -123,4 +123,21 @@ test('a successor copies the task and, unfinished, the tasks beneath it, with th
   assert.equal(successorUntouched(plan, current.map((t, i) => (i === 0 ? { ...t, title: 'Change the filters' } : t))), false);
   assert.equal(successorUntouched(plan, current.map((t, i) => (i === 2 ? { ...t, completedAt: '2026-11-16T09:00:00.000Z' } : t))), false);
   assert.equal(successorUntouched(plan, [...current, { ...current[1]!, id: 'added' }]), false);
+});
+
+test('a repeating task beneath a repeating one is copied once, as its latest occurrence', async () => {
+  const service = { ...task('service', { dueAt: '2026-11-30T17:00:00.000Z' }), repeatMode: RepeatMode.fixed, repeatTimeZone: london };
+  const rule = { repeatMode: RepeatMode.fixed, repeatTimeZone: london };
+  const tyres = task('tyres', { ...rule, parentId: 'service', position: 'a0', dueAt: '2026-10-20T17:00:00.000Z' });
+  const tyresNovember = task(await successorId('tyres'), { ...rule, parentId: 'service', position: 'a0V', dueAt: '2026-11-20T17:00:00.000Z' });
+  const tyresDecember = task(await successorId(tyresNovember.id), { ...rule, parentId: 'service', position: 'a0l', dueAt: '2026-12-20T17:00:00.000Z' });
+  const plan = await planSuccessor(service, [tyres, tyresNovember, tyresDecember], '2026-11-29T09:00:00.000Z', 'a1');
+
+  assert.deepEqual(
+    plan.map((t) => [t.title, t.dueAt]),
+    [
+      ['service', '2026-12-30T17:00:00.000Z'],
+      [tyresDecember.id, '2027-01-19T17:00:00.000Z'], // Moved on as many days as the task it is beneath.
+    ],
+  );
 });

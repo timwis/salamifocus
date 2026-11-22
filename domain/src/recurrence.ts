@@ -226,6 +226,7 @@ export interface PlannedTask extends Omit<OccurrenceTask, 'tagIds'> {
  * What completing a repeating task creates: its next occurrence, just after it (at `position`) beneath the same
  * parent, with its title, note, project, tags and rule but not its flag, then an unfinished copy of each task
  * beneath it, to any depth, moved on by as many days as the occurrence. Parents come before their children.
+ * A repeating task beneath it is copied once, as its latest occurrence: the earlier ones have been done.
  */
 export async function planSuccessor(
   task: OccurrenceTask & { repeatMode: RepeatMode; repeatTimeZone: string },
@@ -252,9 +253,13 @@ export async function planSuccessor(
     tags: await tagsOf(id, task),
   });
 
+  const ids = new Set(beneath.map((t) => t.id));
+  const succeeded = new Set<string>();
+  for (const t of beneath) if (ids.has(await successorId(t.id))) succeeded.add(t.id);
+
   const queue = [{ from: task.id, to: id }];
   for (let parent = queue.shift(); parent; parent = queue.shift()) {
-    const children = beneath.filter((t) => t.parentId === parent.from).sort(comparePositions);
+    const children = beneath.filter((t) => t.parentId === parent.from && !succeeded.has(t.id)).sort(comparePositions);
     for (const child of children) {
       const copyId = await nameBasedId(`copy:${parent.to}:${child.id}`);
       const { tagIds: _tags, ...fields } = child;
