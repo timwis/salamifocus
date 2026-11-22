@@ -132,15 +132,15 @@ export async function createSuccessor(mutations: Mutations, task: Row, completed
 }
 
 /**
- * When a repeating task is reopened, takes away the next occurrence its completion created (with the copies
- * beneath it), as long as nothing has been done to them since; otherwise both are kept. The caller has read the
- * task, still completed.
+ * When a repeating task is reopened, the next occurrence its completion created and the copies beneath it, deepest
+ * first, as long as nothing has been done to them since, so they can be taken away; otherwise none, and both are
+ * kept. The caller has read the task, still completed.
  */
-export async function removeUntouchedSuccessor(mutations: Mutations, task: Row): Promise<void> {
-  if (task.repeat_mode === null || task.repeat_time_zone === null || task.completed_at === null) return;
+export async function untouchedSuccessor(mutations: Mutations, task: Row): Promise<Row[]> {
+  if (task.repeat_mode === null || task.repeat_time_zone === null || task.completed_at === null) return [];
   await mutations.lock('task-hierarchy');
   const successor = await mutations.read('task', await successorId(task.id as string));
-  if (!successor) return;
+  if (!successor) return [];
   const tree = [successor, ...beneathOf(successor.id as string, await mutations.list('task', { column: 'project_id', value: successor.project_id as string | null }))];
   const current: CurrentTask[] = await Promise.all(
     tree.map(async (t) => ({
@@ -149,9 +149,14 @@ export async function removeUntouchedSuccessor(mutations: Mutations, task: Row):
       flagged: t.flagged as boolean,
     })),
   );
-  if (!successorUntouched(await successorPlan(mutations, task, task.completed_at as string), current)) return;
+  if (!successorUntouched(await successorPlan(mutations, task, task.completed_at as string), current)) return [];
   // The deepest first, as a task's children refer to it.
-  for (const t of tree.reverse()) {
+  return tree.reverse();
+}
+
+/** Deletes tasks, children before their parents, with their links to tags. */
+export async function removeTasks(mutations: Mutations, tasks: readonly Row[]): Promise<void> {
+  for (const t of tasks) {
     for (const link of await mutations.list('task_tag', { column: 'task_id', value: t.id as string })) await mutations.delete('task_tag', link.id as string);
     await mutations.delete('task', t.id as string);
   }

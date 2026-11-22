@@ -216,6 +216,32 @@ describe('monthly recurrence', () => {
     assert.equal((await h.application.task(next))?.dueAt, '2026-12-15T17:00:00.000Z');
   });
 
+  it('reopening a repeating task beneath a repeating one takes away both their untouched next occurrences', async () => {
+    const car = await project('Car');
+    const service = await addTask(car, 'Service the car');
+    await perform(OperationName.setTaskDue, { taskId: service, dueAt: '2026-11-30T17:00:00.000Z' });
+    await repeat(service, RepeatMode.fixed);
+    const tyres = await addTask(car, 'Check the tyres', { parentId: service });
+    await perform(OperationName.setTaskDue, { taskId: tyres, dueAt: '2026-11-20T17:00:00.000Z' });
+    await repeat(tyres, RepeatMode.fixed);
+    await complete(tyres, '2026-11-20T09:00:00.000Z');
+    // December's tyre check is done ahead of time, so the service can be completed.
+    await complete(await successorId(tyres), '2026-11-21T09:00:00.000Z');
+    await complete(service, '2026-11-30T09:00:00.000Z');
+
+    assert.equal(await perform(OperationName.reopenTask, { taskId: await successorId(tyres) }), 'applied');
+
+    const [everything] = await h.application.projects([car], Visibility.everything);
+    assert.deepEqual(
+      everything?.tasks.map((t) => [t.title, t.depth, t.completedAt]),
+      [
+        ['Service the car', 1, null],
+        ['Check the tyres', 2, '2026-11-20T09:00:00.000Z'],
+        ['Check the tyres', 2, null],
+      ],
+    );
+  });
+
   it('keeps both occurrences when the next one has been changed since, and creates no second one later', async () => {
     const home = await project('Home admin');
     const rent = await addTask(home, 'Pay the rent');

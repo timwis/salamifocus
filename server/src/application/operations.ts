@@ -4,7 +4,7 @@ import type { Mutations } from './mutations.ts';
 import { organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
-import { createSuccessor, removeUntouchedSuccessor, setTaskRepeat } from './recurrence.ts';
+import { createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, tagOperations } from './tags.ts';
 
@@ -178,19 +178,22 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     // Reopened on two devices: the first reopening stands.
     if (task.completed_at === null) return;
-    await mutations.update('task', taskId, { completed_at: null });
-    await removeUntouchedSuccessor(mutations, task);
+    // It, and the completed tasks it is beneath, which cannot be done without it.
+    const reopened = [task];
     const seen = new Set([taskId]);
     for (let parentId = task.parent_id as string | null; parentId !== null && !seen.has(parentId); ) {
       seen.add(parentId);
       const parent = await mutations.read('task', parentId);
       if (!parent) break;
-      if (parent.completed_at !== null) {
-        await mutations.update('task', parentId, { completed_at: null });
-        await removeUntouchedSuccessor(mutations, parent);
-      }
+      if (parent.completed_at !== null) reopened.push(parent);
       parentId = parent.parent_id as string | null;
     }
+    // Each next occurrence is compared with what its completion made before any is taken away, as the client does,
+    // since taking one away changes what the tasks above it would have copied.
+    const removed = [];
+    for (const t of reopened) removed.push(...(await untouchedSuccessor(mutations, t)));
+    for (const t of reopened) await mutations.update('task', t.id as string, { completed_at: null });
+    await removeTasks(mutations, removed);
   },
 };
 
