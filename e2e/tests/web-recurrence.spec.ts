@@ -198,3 +198,33 @@ test('the reopen prompt goes away, and arrow keys move focus again, when its tas
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toBeFocused();
 });
+
+test('reopening a task beneath a completed repeating one names that task when its next occurrence has changed', async ({ page }) => {
+  await page.clock.install({ time: wednesday });
+  const phone = await SimulatedDevice.signIn();
+  const car = `Car (${run})`;
+  const { projectId } = await phone.createProject(car, { position: 'a9u' });
+  const { taskId: service } = await phone.createTask(projectId, `Service the car ${run}`, 'a0');
+  const { taskId: book } = await phone.createTask(projectId, `Book the garage ${run}`, 'a0', service);
+  await phone.setDue(service, '2026-11-20T17:00:00.000Z');
+  await phone.repeat(service, RepeatMode.fixed);
+  await phone.complete(book, '2026-11-17T08:00:00.000Z');
+  await phone.complete(service, '2026-11-18T08:00:00.000Z');
+  await phone.rename(await successorId(service), `Service the car (and MOT) ${run}`);
+  await openProject(page, projectId);
+  await page.keyboard.press('v');
+  const rows = page.getByRole('list', { name: car }).getByRole('listitem');
+  await expect(rows).toHaveCount(4);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toContainText(`Book the garage ${run}`);
+  await page.keyboard.press('Space');
+  const ask = page.getByRole('alertdialog');
+  await expect(ask).toContainText(
+    `This reopens “Service the car ${run}” too, whose next occurrence has been changed since, so it will stay. Reopen them as well?`,
+  );
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  expect((await server.task(book))?.completedAt).not.toBeNull();
+});

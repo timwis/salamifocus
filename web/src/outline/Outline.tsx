@@ -145,7 +145,8 @@ export function Outline({
   );
   const [editing, setEditing] = useState<Editing | null>(null);
   // A repeating task being reopened whose next occurrence has been changed since: both are kept, if the user agrees.
-  const [confirmingReopen, setConfirmingReopen] = useState<{ rowKey: string; taskId: string } | null>(null);
+  // `above` names the completed task it is beneath, reopened with it, when the changed next occurrence is that one's.
+  const [confirmingReopen, setConfirmingReopen] = useState<{ rowKey: string; taskId: string; above: string | null } | null>(null);
   const focused = rows[current.index] ?? null;
   // Rows change when a defer or due date passes, with nothing in the data changing.
   const now = useNow(groups.flatMap((g) => [g.project?.deferUntil, g.project?.dueAt, ...g.tasks.flatMap((t) => [t.deferredUntil, t.dueBy])]));
@@ -167,10 +168,11 @@ export function Outline({
   /** Completes an unfinished task, or marks a completed one (shown under Everything) unfinished again. */
   async function toggleCompletion(key: string, task: OutlineTask) {
     if (!task.completedAt) return completeTask(task.id);
-    if ((await reopenTask(task.id)) === 'successor_changed') {
+    const { changed } = await reopenTask(task.id);
+    if (changed) {
       roving.claim();
       current.set(key);
-      setConfirmingReopen({ rowKey: key, taskId: task.id });
+      setConfirmingReopen({ rowKey: key, taskId: task.id, above: changed.taskId === task.id ? null : changed.title });
     }
   }
 
@@ -454,7 +456,7 @@ export function Outline({
                         </span>
                       )}
                       {confirmingReopen?.rowKey === key && (
-                        <ConfirmReopen onDone={finishReopen} onLeave={() => setConfirmingReopen(null)} />
+                        <ConfirmReopen above={confirmingReopen.above} onDone={finishReopen} onLeave={() => setConfirmingReopen(null)} />
                       )}
                     </div>
                     {task.note ? <span className="note-mark" role="img" aria-label="Has a note" title={task.note} /> : null}
@@ -568,8 +570,11 @@ function withSections(groups: readonly OutlineGroup[], rendered: readonly ReactN
   return out;
 }
 
-/** Asks before reopening a repeating task whose next occurrence has been changed, which is then kept as well. */
-function ConfirmReopen({ onDone, onLeave }: { onDone: (keepBoth: boolean) => void; onLeave: () => void }) {
+/**
+ * Asks before reopening a repeating task whose next occurrence has been changed, which is then kept as well. The
+ * task may be one the reopened task is beneath, named by `above`.
+ */
+function ConfirmReopen({ above, onDone, onLeave }: { above: string | null; onDone: (keepBoth: boolean) => void; onLeave: () => void }) {
   const id = useId();
   return (
     <div
@@ -589,7 +594,11 @@ function ConfirmReopen({ onDone, onLeave }: { onDone: (keepBoth: boolean) => voi
         if (next && !event.currentTarget.contains(next)) onLeave();
       }}
     >
-      <span id={id}>Its next occurrence has been changed since, so it will stay. Reopen this one as well?</span>
+      <span id={id}>
+        {above === null
+          ? 'Its next occurrence has been changed since, so it will stay. Reopen this one as well?'
+          : `This reopens “${above}” too, whose next occurrence has been changed since, so it will stay. Reopen them as well?`}
+      </span>
       <button type="button" data-key={CONFIRM_REOPEN} onClick={() => onDone(true)}>
         Reopen and keep both
       </button>
