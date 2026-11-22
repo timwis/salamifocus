@@ -181,7 +181,7 @@ A task can repeat monthly. Its row says **Repeats monthly** or **Repeats monthly
 
 The date that repeats is the due date, or the defer date when there is no due date; the other date moves with it, the same number of days apart. With neither, the next occurrence is deferred until a month after it was done. Dates are counted in the time zone the repeat was chosen in. While you edit a repeating task, the editor says where it goes if you complete it now: the next three dates on a schedule, or the next one after completion. Completing the same occurrence on two devices, or an upload sent twice, still creates only one next occurrence.
 
-Marking a completed occurrence unfinished again takes its next occurrence away, with the copies beneath it, as long as nothing has been done to them since (moving it among its siblings aside). If something has, you are asked first, and both are kept. An occurrence has only one next occurrence: completing it again after that creates no other.
+Marking a completed occurrence unfinished again takes its next occurrence away, with the copies beneath it, as long as nothing has been done to them since (moving it among its siblings aside). If something has, you are asked first, and both are kept. Editing the completed occurrence itself, such as adding a note to it, also counts, since the next occurrence no longer matches what completing it would now make. An occurrence has only one next occurrence: completing it again after that creates no other.
 
 ### Editing a project's dates
 
