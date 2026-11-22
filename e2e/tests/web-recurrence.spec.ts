@@ -144,6 +144,19 @@ test('marking a completed occurrence unfinished takes away its untouched next on
   await expect(bill).toBeFocused();
   await expect(bill).toContainText('Completed');
 
+  // Tab reaches Cancel, which keeps focus while a sync redraws the outline.
+  await page.keyboard.press('Space');
+  await expect(ask.getByRole('button', { name: 'Reopen and keep both' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const cancel = ask.getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeFocused();
+  await phone.rename(water, `Pay the water bill (direct debit) ${run}`);
+  await expect(rows.first()).toContainText('direct debit');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(ask).toHaveCount(0);
+  await expect(bill).toContainText('Completed');
+
   await page.keyboard.press('Space');
   await expect(ask.getByRole('button', { name: 'Reopen and keep both' })).toBeFocused();
   await page.keyboard.press('Enter');

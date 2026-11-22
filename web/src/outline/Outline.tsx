@@ -571,6 +571,8 @@ function ConfirmReopen({ onDone, onLeave }: { onDone: (keepBoth: boolean) => voi
       role="alertdialog"
       aria-labelledby={id}
       className="confirm-reopen"
+      // Roving focus moves into it once, then leaves Tab between its buttons alone.
+      data-holds-focus
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
