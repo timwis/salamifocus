@@ -96,6 +96,13 @@ export class SimulatedDevice {
     ]);
   }
 
+  /** Moves a task (with no tasks beneath it) to the end of another project. */
+  async move(taskId: string, projectId: string): Promise<void> {
+    await this.upload([
+      { op: 'PATCH', table: 'tasks', id: taskId, data: { project_id: projectId, parent_id: null }, metadata: operationMetadata(OperationName.moveTask) },
+    ]);
+  }
+
   async defer(taskId: string, deferUntil: string | null): Promise<void> {
     await this.upload([
       { op: 'PATCH', table: 'tasks', id: taskId, data: { defer_until: deferUntil }, metadata: operationMetadata(OperationName.deferTask) },

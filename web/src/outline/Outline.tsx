@@ -155,6 +155,11 @@ export function Outline({
   useEffect(() => {
     if (editedTaskGone) setEditing(null);
   }, [editedTaskGone]);
+  // So can the task a reopen prompt is asking about, which takes the prompt with it.
+  const confirmedTaskGone = confirmingReopen !== null && !rows.some((r) => r.key === confirmingReopen.rowKey);
+  useEffect(() => {
+    if (confirmedTaskGone) setConfirmingReopen(null);
+  }, [confirmedTaskGone]);
   const editedTaskId = editing?.mode === 'task' ? editing.taskId : null;
   useEffect(() => onEditing?.(editedTaskId), [onEditing, editedTaskId]);
   const roving = useRovingFocus<HTMLDivElement>(confirmingReopen ? CONFIRM_REOPEN : editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));

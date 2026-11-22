@@ -167,3 +167,34 @@ test('marking a completed occurrence unfinished takes away its untouched next on
   await expect.poll(async () => (await server.task(phoneBill))?.completedAt).toBeNull();
   expect((await server.task(await successorId(phoneBill)))?.title).toBe(`Pay the phone bill (new tariff) ${run}`);
 });
+
+test('the reopen prompt goes away, and arrow keys move focus again, when its task leaves the outline', async ({ page }) => {
+  await page.clock.install({ time: wednesday });
+  const phone = await SimulatedDevice.signIn();
+  const home = `Utilities (${run})`;
+  const { projectId } = await phone.createProject(home, { position: 'a9s' });
+  const { projectId: elsewhere } = await phone.createProject(`Old flat (${run})`, { position: 'a9t' });
+  const { taskId: gas } = await phone.createTask(projectId, `Pay the gas bill ${run}`, 'a0');
+  await phone.setDue(gas, '2026-11-20T17:00:00.000Z');
+  await phone.repeat(gas, RepeatMode.fixed);
+  await phone.complete(gas, '2026-11-18T08:00:00.000Z');
+  await phone.rename(await successorId(gas), `Pay the gas bill (meter read) ${run}`);
+  await phone.createTask(projectId, `Read the meter ${run}`, 'a5');
+  await openProject(page, projectId);
+  await page.keyboard.press('v');
+  const rows = page.getByRole('list', { name: home }).getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toContainText('Completed');
+  await page.keyboard.press('Space');
+  const ask = page.getByRole('alertdialog');
+  await expect(ask.getByRole('button', { name: 'Reopen and keep both' })).toBeFocused();
+  await phone.move(gas, elsewhere);
+
+  await expect(rows).toHaveCount(2);
+  await expect(ask).toHaveCount(0);
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+});
