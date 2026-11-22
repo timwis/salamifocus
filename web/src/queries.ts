@@ -26,10 +26,14 @@ export interface TaskState {
   flagged: number | null;
   /** How the task repeats each month, or null when it does not. */
   repeatMode: RepeatMode | null;
+  /** The time zone a repeating task's next dates are counted in. */
+  repeatTimeZone: string | null;
+  /** The day of the month a fixed schedule falls on, once a shorter month has moved it earlier. */
+  repeatDay: number | null;
 }
 
 /** Selects a task's `TaskState`. */
-export const taskStateColumns = `t.completed_at AS "completedAt", ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged, t.repeat_mode AS "repeatMode"`;
+export const taskStateColumns = `t.completed_at AS "completedAt", ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged, t.repeat_mode AS "repeatMode", t.repeat_time_zone AS "repeatTimeZone", t.repeat_day AS "repeatDay"`;
 
 /** Why a task cannot be worked on at `now`, from its `TaskState`. */
 export function taskUnavailability(task: Partial<TaskState>, now: Date): Unavailable[] {

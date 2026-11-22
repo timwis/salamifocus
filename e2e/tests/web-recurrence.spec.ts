@@ -46,6 +46,11 @@ test('a task set to repeat monthly is marked, and completing it late creates the
   await expect(repeat.getByRole('radio', { name: 'Doesn’t repeat' })).toBeChecked();
   await page.keyboard.press('ArrowRight');
   await expect(repeat.getByRole('radio', { name: 'Monthly on schedule' })).toBeChecked();
+  // It says where the task goes next if it is done now: the 15th of the coming months, however late this one is.
+  await expect(repeat).toHaveAccessibleDescription('Next due Tue 15 Dec, then Fri 15 Jan 2027, Mon 15 Feb 2027');
+  await page.keyboard.press('ArrowRight');
+  await expect(repeat).toHaveAccessibleDescription('Done today, next due Fri 18 Dec');
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
   await expect(rent).toContainText('Repeats monthly');
   await expect.poll(async () => (await server.task(taskId))?.repeat).toEqual({ mode: 'fixed', timeZone: 'Europe/London', day: null });

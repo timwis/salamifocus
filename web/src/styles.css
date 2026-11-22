@@ -425,10 +425,15 @@ button.check:hover {
 .resolved.invalid {
   color: #b00020;
 }
-/* Whether and how a task repeats, one choice of three */
+/* Whether and how a task repeats, one choice of three, and where it goes next */
+.repeat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-self: start;
+}
 .repeat-field {
   display: flex;
-  justify-self: start;
   margin: 0.1rem 0.4rem;
   border: 1px solid transparent;
   border-radius: 0.4rem;

@@ -1,4 +1,4 @@
-import { RepeatMode } from '@salamifocus/domain';
+import { describeDate, RepeatMode, upcomingOccurrences, type RepeatingDates } from '@salamifocus/domain';
 import { useId, type KeyboardEvent, type Ref } from 'react';
 
 const choices: { mode: RepeatMode | null; name: string; description: string }[] = [
@@ -14,16 +14,32 @@ export const repeatLabel: Record<RepeatMode, string> = {
 };
 
 /**
+ * Where a repeating task goes next if it is completed now: the next three dates on a fixed schedule, or the next
+ * one after completion, which depends on the day it is done.
+ */
+export function repeatPreview(task: RepeatingDates, now: Date): string {
+  const kind = task.dueAt === null ? 'defer' : 'due';
+  const [next, ...later] = upcomingOccurrences(task, now.toISOString(), 3).map((o) =>
+    describeDate((kind === 'due' ? o.dueAt : o.deferUntil)!, kind, now),
+  );
+  const label = kind === 'due' ? 'due' : 'deferred until';
+  if (task.repeatMode === RepeatMode.afterCompletion) return `Done today, next ${label} ${next}`;
+  return `Next ${label} ${next}, then ${later.join(', ')}`;
+}
+
+/**
  * Chooses whether a task repeats each month, and how. One stop in the editor's Tab order: the arrow keys move
- * between the choices. Keys go to the editor through `onKeyDown`.
+ * between the choices, and `preview` says where the task goes next. Keys go to the editor through `onKeyDown`.
  */
 export function RepeatField({
   value,
+  preview,
   onChange,
   onKeyDown,
   inputRef,
 }: {
   value: RepeatMode | null;
+  preview: string | null;
   onChange: (mode: RepeatMode | null) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   inputRef: Ref<HTMLDivElement>;
@@ -42,29 +58,37 @@ export function RepeatField({
   }
 
   return (
-    <div
-      ref={inputRef}
-      role="radiogroup"
-      aria-label="Repeat"
-      aria-activedescendant={choiceId(current.mode)}
-      tabIndex={-1}
-      className="repeat-field"
-      onKeyDown={onFieldKeyDown}
-    >
-      {choices.map((choice) => (
-        <button
-          key={choice.mode ?? 'none'}
-          id={choiceId(choice.mode)}
-          type="button"
-          role="radio"
-          tabIndex={-1}
-          aria-checked={choice.mode === value}
-          title={choice.description}
-          onClick={() => onChange(choice.mode)}
-        >
-          {choice.name}
-        </button>
-      ))}
+    <div className="repeat">
+      <div
+        ref={inputRef}
+        role="radiogroup"
+        aria-label="Repeat"
+        aria-activedescendant={choiceId(current.mode)}
+        aria-describedby={preview ? `${id}-preview` : undefined}
+        tabIndex={-1}
+        className="repeat-field"
+        onKeyDown={onFieldKeyDown}
+      >
+        {choices.map((choice) => (
+          <button
+            key={choice.mode ?? 'none'}
+            id={choiceId(choice.mode)}
+            type="button"
+            role="radio"
+            tabIndex={-1}
+            aria-checked={choice.mode === value}
+            title={choice.description}
+            onClick={() => onChange(choice.mode)}
+          >
+            {choice.name}
+          </button>
+        ))}
+      </div>
+      {preview && (
+        <span id={`${id}-preview`} className="resolved" aria-live="polite">
+          {preview}
+        </span>
+      )}
     </div>
   );
 }

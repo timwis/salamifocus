@@ -81,6 +81,19 @@ export function nextOccurrence(task: RepeatingDates, completedAt: string): NextO
     : { dueAt: null, deferUntil: anchored, repeatDay, days };
 }
 
+/**
+ * The dates of the next `count` occurrences, if this one is completed at `completedAt` and each after it on its
+ * own date, so the user can see where a schedule goes. Only a fixed schedule can look further than the next one.
+ */
+export function upcomingOccurrences(task: RepeatingDates, completedAt: string, count: number): NextOccurrence[] {
+  const upcoming = [nextOccurrence(task, completedAt)];
+  while (task.repeatMode === RepeatMode.fixed && upcoming.length < count) {
+    const last = upcoming.at(-1)!;
+    upcoming.push(nextOccurrence({ ...task, ...last }, (last.dueAt ?? last.deferUntil)!));
+  }
+  return upcoming;
+}
+
 /** The day a fixed schedule falls on: the one it remembers, unless the anchor has been moved off it since. */
 function scheduledDay(anchor: LocalTime, remembered: number | null): number {
   if (remembered !== null && anchor.day === Math.min(remembered, daysInMonth(anchor.year, anchor.month))) return remembered;

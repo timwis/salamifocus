@@ -6,7 +6,7 @@ import type { Tags } from '../tags/data.tsx';
 import { createProjectForTask, deferTask, editTaskNote, moveTask, renameTask, setTaskDue, setTaskRepeat, tagTask, untagTask } from '../writes.ts';
 import { DateField, useDateFields } from './DateField.tsx';
 import { ProjectField, type NewProject } from './ProjectField.tsx';
-import { RepeatField } from './RepeatField.tsx';
+import { RepeatField, repeatPreview } from './RepeatField.tsx';
 import { TagsField } from './TagsField.tsx';
 
 export interface EditableTask {
@@ -18,6 +18,8 @@ export interface EditableTask {
   deferUntil?: string | null;
   dueAt?: string | null;
   repeatMode?: RepeatMode | null;
+  repeatTimeZone?: string | null;
+  repeatDay?: number | null;
 }
 
 type DateFieldName = 'defer' | 'due';
@@ -196,6 +198,16 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
     close();
   }
 
+  // A rule just chosen is counted in this device's time zone, as setTaskRepeat records it.
+  const repeatTimeZone =
+    repeatMode === task.repeatMode && task.repeatTimeZone ? task.repeatTimeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const preview =
+    repeatMode &&
+    repeatPreview(
+      { repeatMode, repeatTimeZone, repeatDay: task.repeatDay ?? null, deferUntil: dates.value('defer'), dueAt: dates.value('due') },
+      new Date(),
+    );
+
   return (
     <div className="task-editor" data-holds-focus ref={container} onBlur={onBlur} onClick={(event) => event.stopPropagation()}>
       <span className="editor">
@@ -253,6 +265,7 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
       </span>
       <RepeatField
         value={repeatMode}
+        preview={preview}
         inputRef={fields.repeat}
         onChange={(mode) => {
           typed.current.repeatMode = mode;

@@ -26,6 +26,8 @@ export interface DateFields {
   change: (field: DateKind, text: string) => void;
   /** Whether a field's text is not a date, so leaving it waits until it is one, is emptied or is abandoned. */
   invalid: (field: DateKind) => boolean;
+  /** The date a field's text means now, or its saved date while the text is not a date. */
+  value: (field: DateKind) => string | null;
   /** Writes a field's date if it has changed, and shows it in full. Text that is not a date is left as it is. */
   save: (field: DateKind) => void;
 }
@@ -47,6 +49,10 @@ export function useDateFields(saved: Record<DateKind, string | null>, write: (fi
       setText((current) => ({ ...current, [field]: next }));
     },
     invalid: (field) => meaning(field).kind === 'invalid',
+    value(field) {
+      const read = meaning(field);
+      return read.kind === 'date' ? read.value : written.current[field];
+    },
     save(field) {
       const read = meaning(field);
       if (read.kind !== 'date') return;

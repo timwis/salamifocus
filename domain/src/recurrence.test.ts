@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nameBasedId, nextOccurrence, planSuccessor, RepeatMode, successorUntouched, type CurrentTask, type OccurrenceTask, type RepeatingDates } from './recurrence.ts';
+import { nameBasedId, nextOccurrence, planSuccessor, RepeatMode, successorUntouched, upcomingOccurrences, type CurrentTask, type OccurrenceTask, type RepeatingDates } from './recurrence.ts';
 
 const london = 'Europe/London';
 
@@ -60,6 +60,22 @@ test('dates are counted in the rule’s own time zone', () => {
 
 test('with no dates, the next occurrence is deferred until a month after it was done', () => {
   assert.deepEqual(next({}, '2026-11-10T15:30:00.000Z'), { deferUntil: '2026-12-10T00:00:00.000Z', dueAt: null, repeatDay: null });
+});
+
+test('a fixed schedule shows where it goes next, from the occurrence after one completed now', () => {
+  const rule = { repeatMode: RepeatMode.fixed, repeatTimeZone: london, repeatDay: null };
+  const statement = { ...rule, deferUntil: '2027-01-24T00:00:00.000Z', dueAt: '2027-01-31T17:00:00.000Z' };
+  assert.deepEqual(
+    upcomingOccurrences(statement, '2027-01-30T10:00:00.000Z', 3).map((o) => [o.deferUntil, o.dueAt]),
+    [
+      ['2027-02-21T00:00:00.000Z', '2027-02-28T17:00:00.000Z'],
+      ['2027-03-24T00:00:00.000Z', '2027-03-31T16:00:00.000Z'],
+      ['2027-04-22T23:00:00.000Z', '2027-04-30T16:00:00.000Z'], // British Summer Time
+    ],
+  );
+  // A month after completion depends on when each is done, so only the next one is known.
+  const haircut = { ...rule, repeatMode: RepeatMode.afterCompletion, deferUntil: null, dueAt: null };
+  assert.deepEqual(upcomingOccurrences(haircut, '2026-11-22T10:00:00.000Z', 3).map((o) => o.deferUntil), ['2026-12-22T00:00:00.000Z']);
 });
 
 test('name-based ids are UUIDs, the same for the same name', async () => {
