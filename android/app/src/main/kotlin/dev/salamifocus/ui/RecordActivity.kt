@@ -184,6 +184,7 @@ private fun RecordScreen(
             }
             RecordingState.Saving -> Text("Saving…", modifier = announced)
             is RecordingState.Saved -> {
+                current.interruption?.let { Text("Recording stopped early. $it", color = MaterialTheme.colorScheme.error) }
                 Text("Saved on this phone", modifier = announced)
                 Button(onClick = onRecord) { Text("Record another") }
             }

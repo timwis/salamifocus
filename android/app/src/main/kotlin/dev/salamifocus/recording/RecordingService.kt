@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
@@ -35,8 +37,11 @@ sealed interface RecordingState {
 
     data object Saving : RecordingState
 
-    /** The recording and its Inbox entry are stored on this phone. */
-    data class Saved(val captureId: String) : RecordingState
+    /**
+     * The recording and its Inbox entry are stored on this phone.
+     * [interruption] says why it stopped, when the user did not stop it.
+     */
+    data class Saved(val captureId: String, val interruption: String? = null) : RecordingState
 
     data class Failed(val reason: String) : RecordingState
 }
@@ -49,8 +54,8 @@ class RecordingService : Service() {
     private val app get() = application as SalamifocusApp
     private val notifications get() = getSystemService(NotificationManager::class.java)
 
-    // Completed to end the latest recording.
-    private var stop: CompletableDeferred<Unit>? = null
+    // Completed to end the latest recording: with why, if it was not asked to stop.
+    private var stop: CompletableDeferred<String?>? = null
     private var recording: Job? = null
     private var stoppedFromNotification = false
     private var lastStartId = 0
@@ -61,7 +66,7 @@ class RecordingService : Service() {
         lastStartId = startId
         if (intent?.action == ACTION_STOP) {
             stoppedFromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
-            stop?.complete(Unit) ?: stopSelf(startId)
+            stop?.complete(null) ?: stopSelf(startId)
         } else if (stop?.isCompleted != false) {
             start()
         }
@@ -70,7 +75,7 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
-        stop?.complete(Unit)
+        stop?.complete(null)
     }
 
     private fun start() {
@@ -90,7 +95,7 @@ class RecordingService : Service() {
             return
         }
         val previous = recording
-        val stop = CompletableDeferred<Unit>().also { this.stop = it }
+        val stop = CompletableDeferred<String?>().also { this.stop = it }
         stoppedFromNotification = false
         recording = app.scope.launch(Dispatchers.Main.immediate) {
             // The last recording may still be being saved.
@@ -103,13 +108,13 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun record(stop: CompletableDeferred<Unit>) {
+    private suspend fun record(stop: CompletableDeferred<String?>) {
         val state = app.recordingState
         state.value = RecordingState.Starting
         val new = app.recordings.create()
         var audio = new.file
         val recorder = try {
-            startRecorder(audio, onError = { stop.complete(Unit) })
+            startRecorder(audio, onInterrupted = { stop.complete(it) })
         } catch (e: Exception) {
             audio.delete()
             state.value = RecordingState.Failed("Could not start recording: ${e.message}")
@@ -137,17 +142,18 @@ class RecordingService : Service() {
             state.value = RecordingState.Failed("Nothing was recorded.")
             return
         }
+        val interruption = stop.await()
         state.value = try {
             app.recordings.flush(audio)
             app.recordings.addToInbox(new)
-            if (stoppedFromNotification) notifySaved()
-            RecordingState.Saved(new.captureId)
+            if (stoppedFromNotification || interruption != null) notifySaved(interruption)
+            RecordingState.Saved(new.captureId, interruption)
         } catch (e: Exception) {
             RecordingState.Failed("Could not add the voice capture to the Inbox: ${e.message}. The recording is kept, and added when the app next starts.")
         }
     }
 
-    private fun startRecorder(file: File, onError: () -> Unit): MediaRecorder {
+    private fun startRecorder(file: File, onInterrupted: (String) -> Unit): MediaRecorder {
         val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
         try {
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -159,7 +165,17 @@ class RecordingService : Service() {
             recorder.setAudioSamplingRate(44_100)
             recorder.setAudioEncodingBitRate(64_000)
             recorder.setOutputFile(file)
-            recorder.setOnErrorListener { _, _, _ -> onError() }
+            recorder.setOnErrorListener { _, _, _ -> onInterrupted("The recorder failed.") }
+            // A phone call, or an app given priority over this one, leaves the recorder
+            // running but hearing only silence. Better to stop and keep what was said.
+            recorder.registerAudioRecordingCallback(
+                mainExecutor,
+                object : AudioManager.AudioRecordingCallback() {
+                    override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                        if (configs.any { it.isClientSilenced }) onInterrupted("Something else took the microphone, such as a phone call.")
+                    }
+                },
+            )
             recorder.prepare()
             recorder.start()
         } catch (e: Exception) {
@@ -197,17 +213,18 @@ class RecordingService : Service() {
     }
 
     // For a stop made away from the app, where nothing else says it was saved.
-    private fun notifySaved() {
+    private fun notifySaved(interruption: String?) {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle("Voice capture saved on this phone")
+            .setContentTitle(if (interruption == null) "Voice capture saved on this phone" else "Recording stopped and saved")
+            .setContentText(interruption)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setTimeoutAfter(60_000)
-            .build()
-        notifications.notify(RESULT, notification)
+        // An interruption stays until it has been seen, since more may need saying.
+        if (interruption == null) notification.setTimeoutAfter(60_000)
+        notifications.notify(RESULT, notification.build())
     }
 
     companion object {
