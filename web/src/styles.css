@@ -607,6 +607,10 @@ nav:focus-within a[aria-current='page'] {
   color: #c62828;
   font-weight: 600;
 }
+.tree-prompt .prompt {
+  margin-top: 0.25rem;
+  white-space: normal;
+}
 .prompt {
   display: flex;
   flex-wrap: wrap;

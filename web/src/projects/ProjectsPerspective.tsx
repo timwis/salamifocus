@@ -1,5 +1,5 @@
 import { useQuery } from '@powersync/react';
-import { outlineTasks, projectShownUnder, ProjectStatus, projectsInSelection, pruneOutline, shownUnder, visibilityCondition, Visibility } from '@salamifocus/domain';
+import { isOpenProject, outlineTasks, projectShownUnder, ProjectStatus, projectsInSelection, pruneOutline, shownUnder, visibilityCondition, Visibility } from '@salamifocus/domain';
 import { useState } from 'react';
 import { useNow } from '../clock.ts';
 import { go, type Place } from '../navigation.ts';
@@ -27,8 +27,8 @@ export function ProjectsPerspective({ place }: { place: Place }) {
      FROM tasks t WHERE t.project_id IN (${ids.map(() => '?').join(', ')}) AND ${visibilityCondition(visibility)}`,
     ids,
   );
-  const { data: projectDates } = useQuery<{ id: string; defer_until: string | null; due_at: string | null; dropped_at: string | null }>(
-    `SELECT id, defer_until, due_at, dropped_at FROM projects WHERE id IN (${ids.map(() => '?').join(', ')})`,
+  const { data: projectDates } = useQuery<{ id: string; defer_until: string | null; due_at: string | null; completed_at: string | null; dropped_at: string | null }>(
+    `SELECT id, defer_until, due_at, completed_at, dropped_at FROM projects WHERE id IN (${ids.map(() => '?').join(', ')})`,
     ids,
   );
   const datesById = new Map(projectDates.map((p) => [p.id, p]));
@@ -41,21 +41,23 @@ export function ProjectsPerspective({ place }: { place: Place }) {
   const groups: OutlineGroup[] = selected.map((project) => {
     const deferUntil = datesById.get(project.id)?.defer_until ?? null;
     const paused = project.status === ProjectStatus.paused;
-    const dropped = project.status === ProjectStatus.dropped;
-    // Nothing goes into a dropped project, and under Available, a task added to a paused or deferred one would never be shown.
-    const canAdd = !dropped && (!available || (!paused && !(deferUntil && Date.parse(deferUntil) > now.getTime())));
+    const over = !isOpenProject(project.status);
+    // Nothing goes into a completed or dropped project, and under Available, a task added to a paused or deferred one would never be shown.
+    const canAdd = !over && (!available || (!paused && !(deferUntil && Date.parse(deferUntil) > now.getTime())));
     return {
       id: project.id,
       heading: project.name,
       ...(canAdd ? { newTask: { projectId: project.id, tagId: null } } : {}),
       // Available shows only part of the project, so its order and nesting are not the project's own to change.
-      ordered: !available && !dropped,
+      ordered: !available && !over,
       project: {
         id: project.id,
         deferUntil,
         dueAt: datesById.get(project.id)?.due_at ?? null,
         name: project.name,
-        paused,
+        kind: project.kind,
+        status: project.status,
+        completedAt: datesById.get(project.id)?.completed_at ?? null,
         droppedAt: datesById.get(project.id)?.dropped_at ?? null,
       },
       tasks: pruneOutline(outlineTasks(tasks.filter((t) => t.project_id === project.id).map((t) => ({ ...t, parentId: t.parent_id }))), shown).map(

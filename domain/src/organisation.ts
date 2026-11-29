@@ -16,21 +16,23 @@ export function isProjectKind(value: unknown): value is ProjectKind {
 
 /**
  * Whether a project or single-action list is being worked on. A paused one can still be inspected and edited.
- * A dropped one has been decided against: it shows only under Everything.
+ * A completed or dropped one is over, and shows only under Everything. A single-action list is never completed.
  */
 export const ProjectStatus = {
   active: 'active',
   paused: 'paused',
   dropped: 'dropped',
+  completed: 'completed',
 } as const;
 
 export type ProjectStatus = (typeof ProjectStatus)[keyof typeof ProjectStatus];
 
 /**
  * A project's status from its record. It is stored as active or paused (anything else, such as a project not yet
- * synced back, counts as active), with the date it was dropped beside it, so restoring it brings that back.
+ * synced back, counts as active), with when it was completed or dropped beside it, so bringing it back restores that.
  */
-export function projectStatusOf(record: { status?: unknown; dropped_at?: unknown }): ProjectStatus {
+export function projectStatusOf(record: { status?: unknown; completed_at?: unknown; dropped_at?: unknown }): ProjectStatus {
+  if (record.completed_at) return ProjectStatus.completed;
   if (record.dropped_at) return ProjectStatus.dropped;
   return record.status === ProjectStatus.paused ? ProjectStatus.paused : ProjectStatus.active;
 }

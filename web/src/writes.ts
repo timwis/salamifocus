@@ -1,4 +1,5 @@
 import {
+  openCondition,
   operationMetadata,
   OperationName,
   positionBetween,
@@ -177,11 +178,11 @@ export function reopenTask(
       chain.push(row);
       id = row.parent_id;
     }
-    const project = await tx.getOptional<{ id: string; name: string; dropped_at: string | null }>('SELECT id, name, dropped_at FROM projects WHERE id = ?', [
-      chain[0]?.project_id ?? null,
-    ]);
-    const droppedProject = project?.dropped_at ? project : null;
-    const outermost = droppedProject?.name ?? chain.slice(1).findLast((t) => t.dropped_at !== null)?.title;
+    const project = await tx.getOptional<{ id: string; name: string; completed_at: string | null; dropped_at: string | null }>(
+      'SELECT id, name, completed_at, dropped_at FROM projects WHERE id = ?',
+      [chain[0]?.project_id ?? null],
+    );
+    const outermost = (project?.dropped_at ? project.name : undefined) ?? chain.slice(1).findLast((t) => t.dropped_at !== null)?.title;
     if (outermost !== undefined && !restoreAbove) return { restores: outermost };
     const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     const removed: string[] = [];
@@ -190,7 +191,7 @@ export function reopenTask(
       if (successor.kind === 'changed' && !keepChanged) return { changed: { taskId: id, title } };
       if (successor.kind === 'untouched') removed.push(...successor.taskIds);
     }
-    if (droppedProject) await reopenProjectIn(tx, droppedProject.id);
+    if (project && (project.completed_at || project.dropped_at)) await reopenProjectIn(tx, project.id);
     for (const { id } of reopened) await tx.execute('UPDATE tasks SET completed_at = NULL, dropped_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
     for (const id of removed) {
       await tx.execute('UPDATE task_tags SET _deleted = TRUE, _metadata = ? WHERE task_id = ?', [metadata, id]);
@@ -376,18 +377,43 @@ export function resumeProject(projectId: string) {
   return write(OperationName.resumeProject, 'UPDATE projects SET status = ?, _metadata = ? WHERE id = ?', (m) => [ProjectStatus.active, m, projectId]);
 }
 
-/** Drops a project or single-action list, and with it, while it stays dropped, every task inside. */
-export function dropProject(projectId: string) {
-  return write(OperationName.dropProject, 'UPDATE projects SET dropped_at = ?, _metadata = ? WHERE id = ?', (m) => [new Date().toISOString(), m, projectId]);
+/**
+ * Completes a project and every unfinished task in it, in one operation. With any such tasks and no `confirmed`,
+ * nothing is written and this says what there is.
+ */
+export function completeProject(projectId: string, confirmed = false): Promise<Inside | null> {
+  const metadata = operationMetadata(OperationName.completeProject);
+  const completedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    if (!(await tx.getOptional('SELECT 1 FROM projects WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL', [projectId]))) return null;
+    const open = await tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(
+      `SELECT t.id, t.repeat_mode FROM tasks t WHERE t.project_id = ? AND ${openCondition}`,
+      [projectId],
+    );
+    if (open.length > 0 && !confirmed) return { unfinished: open.length, repeating: open.filter((t) => t.repeat_mode).length };
+    // The project comes first: the server reads the operation from it.
+    await tx.execute('UPDATE projects SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, projectId]);
+    for (const { id } of open) await tx.execute('UPDATE tasks SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, id]);
+    return null;
+  });
 }
 
-/** Restores a dropped project or single-action list. */
+/** Drops a project or single-action list, and with it, while it stays dropped, every task inside. */
+export function dropProject(projectId: string) {
+  return write(OperationName.dropProject, 'UPDATE projects SET dropped_at = ?, _metadata = ? WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL', (m) => [
+    new Date().toISOString(),
+    m,
+    projectId,
+  ]);
+}
+
+/** Brings back a completed or dropped project or single-action list. */
 export function reopenProject(projectId: string) {
   return db.writeTransaction((tx) => reopenProjectIn(tx, projectId));
 }
 
 async function reopenProjectIn(tx: Transaction, projectId: string) {
-  await tx.execute('UPDATE projects SET dropped_at = NULL, _metadata = ? WHERE id = ?', [operationMetadata(OperationName.reopenProject), projectId]);
+  await tx.execute('UPDATE projects SET completed_at = NULL, dropped_at = NULL, _metadata = ? WHERE id = ?', [operationMetadata(OperationName.reopenProject), projectId]);
 }
 
 export function createTag(tagId: string, name: string, parentId: string | null, position: string) {

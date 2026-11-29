@@ -1,4 +1,4 @@
-import { completeTask, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
+import { completeProject, completeTask, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -20,6 +20,16 @@ export async function complete(task: { id: string; title: string }, confirmed = 
   return {
     message: `Complete “${task.title}” and ${count(inside.unfinished, 'unfinished task')} beneath it?${stopping(inside.repeating)}`,
     choices: [{ label: 'Complete all', run: () => complete(task, true) }],
+  };
+}
+
+/** Completes a project, first asking when it has unfinished tasks, which are completed with it. */
+export async function finishProject(project: { id: string; name: string }, confirmed = false): Promise<Question | null> {
+  const inside = await completeProject(project.id, confirmed);
+  if (!inside) return null;
+  return {
+    message: `Complete “${project.name}” and ${count(inside.unfinished, 'unfinished task')} in it?${stopping(inside.repeating)}`,
+    choices: [{ label: 'Complete all', run: () => finishProject(project, true) }],
   };
 }
 

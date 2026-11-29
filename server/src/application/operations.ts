@@ -275,8 +275,8 @@ export interface ReopenTaskArgs {
 
 /**
  * Marks a completed or dropped task unfinished again, and with it any completed or dropped task it is beneath, since
- * a task cannot be done while one of its prerequisites is not, or inside something dropped; a dropped project it is in
- * is restored too. The tasks beneath it stay as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
+ * a task cannot be done while one of its prerequisites is not, or inside something dropped; a completed or dropped
+ * project it is in is brought back too. The tasks beneath it stay as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
  * if nothing has been done to it since; otherwise both are kept (a client asks the user first).
  */
 export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
@@ -302,7 +302,7 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     // Nothing left to reopen when another device has done it already.
     const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     const projectId = task.project_id as string | null;
-    if (projectId !== null) await mutations.update('project', projectId, { dropped_at: null });
+    if (projectId !== null) await mutations.update('project', projectId, { completed_at: null, dropped_at: null });
     // Each next occurrence is compared with what its completion made before any is taken away, as the client does,
     // since taking one away changes what the tasks above it would have copied.
     const removed = [];

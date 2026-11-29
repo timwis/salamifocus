@@ -1,4 +1,5 @@
 import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, pruneProjects, type OrganisationNode, type Visibility } from '@salamifocus/domain';
+import { finishProject } from '../lifecycle.ts';
 import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createFolder, createProject, dropProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, reopenProject, resumeProject } from '../writes.ts';
 
@@ -11,8 +12,13 @@ const newKinds: NewItemKind[] = [
 const isFolder = (node: OrganisationNode) => node.type === 'folder';
 const isPaused = (node: OrganisationNode) => node.type === 'project' && node.status === ProjectStatus.paused;
 const isDropped = (node: OrganisationNode) => node.type === 'project' && node.status === ProjectStatus.dropped;
+const isCompleted = (node: OrganisationNode) => node.type === 'project' && node.status === ProjectStatus.completed;
 
-const badges: Partial<Record<ProjectStatus, string>> = { [ProjectStatus.paused]: 'Paused', [ProjectStatus.dropped]: 'Dropped' };
+const badges: Partial<Record<ProjectStatus, string>> = {
+  [ProjectStatus.paused]: 'Paused',
+  [ProjectStatus.dropped]: 'Dropped',
+  [ProjectStatus.completed]: 'Completed',
+};
 
 const actions: SidebarAction<OrganisationNode>[] = [
   {
@@ -21,8 +27,13 @@ const actions: SidebarAction<OrganisationNode>[] = [
     run: (node) => (isPaused(node) ? resumeProject(node.id) : pauseProject(node.id)),
   },
   {
+    key: 'E',
+    label: (node) => (node.type === 'folder' || node.kind === ProjectKind.singleActions || isDropped(node) ? null : isCompleted(node) ? 'Reopen' : 'Complete'),
+    run: (node) => (isCompleted(node) ? reopenProject(node.id) : finishProject(node)),
+  },
+  {
     key: 'D',
-    label: (node) => (node.type === 'folder' ? null : isDropped(node) ? 'Restore' : 'Drop'),
+    label: (node) => (node.type === 'folder' || isCompleted(node) ? null : isDropped(node) ? 'Restore' : 'Drop'),
     run: (node) => (isDropped(node) ? reopenProject(node.id) : dropProject(node.id)),
   },
 ];
@@ -35,7 +46,7 @@ export function Sidebar({
   onSelect,
 }: {
   tree: OrganisationNode[];
-  /** Dropped projects are listed only under Everything. */
+  /** Completed and dropped projects are listed only under Everything. */
   visibility: Visibility;
   selection: string[];
   onSelect: (ids: string[]) => void;

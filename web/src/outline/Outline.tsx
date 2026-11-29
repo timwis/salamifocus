@@ -2,10 +2,13 @@ import {
   describeDate,
   describeMoment,
   describeTime,
+  isOpenProject,
   isOverdue,
   normaliseTitle,
   positionAt,
   positionBetween,
+  ProjectKind,
+  ProjectStatus,
   tagPathSeparator,
   titleProblem,
   Unavailable,
@@ -14,7 +17,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
-import { complete, drop, remove, reopen, type Question } from '../lifecycle.ts';
+import { complete, drop, finishProject, remove, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
@@ -50,8 +53,8 @@ export interface OutlineGroup {
    * and Alt+arrows change. Otherwise a task added to a project goes at its end.
    */
   ordered: boolean;
-  /** The project the group is, whose dates can be edited and which can be dropped from its heading. */
-  project?: DatedProject & { name: string; paused: boolean; droppedAt: string | null };
+  /** The project the group is, whose dates can be edited and which can be completed or dropped from its heading. */
+  project?: DatedProject & { name: string; kind: ProjectKind; status: ProjectStatus; completedAt: string | null; droppedAt: string | null };
   /**
    * A heading over this and the following groups that share it, such as a day in Forecast. In a section, the
    * group's own heading is a label rather than a row, and a group with no tasks is left out.
@@ -196,8 +199,17 @@ export function Outline({
   /** Drops a task, or restores a dropped one. A completed task is left as it is. */
   const toggleDrop = (key: string, task: OutlineTask) => (isDone(task) ? undefined : act(key, isDropped(task) ? reopen(task) : drop(task)));
 
-  /** Drops a project from its heading, or restores a dropped one. */
-  const toggleProjectDrop = (project: NonNullable<OutlineGroup['project']>) => (project.droppedAt ? reopenProject(project.id) : dropProject(project.id));
+  /** Completes a project from its heading, or brings back a completed or dropped one. */
+  function toggleProjectCompletion(key: string, project: NonNullable<OutlineGroup['project']>) {
+    if (!isOpenProject(project.status)) return void reopenProject(project.id);
+    if (project.kind !== ProjectKind.singleActions) void act(key, finishProject(project));
+  }
+
+  /** Drops a project from its heading, or restores a dropped one. A completed one is left as it is. */
+  function toggleProjectDrop(project: NonNullable<OutlineGroup['project']>) {
+    if (project.status === ProjectStatus.dropped) void reopenProject(project.id);
+    else if (isOpenProject(project.status)) void dropProject(project.id);
+  }
 
   function focusRow(index: number) {
     const row = rows[Math.max(0, Math.min(index, rows.length - 1))];
@@ -325,10 +337,11 @@ export function Outline({
       case 'n':
         return handled(), startDraft();
       case ' ':
+        if (focused?.kind === 'heading' && focused.group.project) return handled(), toggleProjectCompletion(focused.key, focused.group.project);
         if (focused?.kind !== 'task') return;
         return handled(), void toggleCompletion(focused.key, focused.task);
       case 'd':
-        if (focused?.kind === 'heading' && focused.group.project) return handled(), void toggleProjectDrop(focused.group.project);
+        if (focused?.kind === 'heading' && focused.group.project) return handled(), toggleProjectDrop(focused.group.project);
         if (focused?.kind !== 'task') return;
         return handled(), void toggleDrop(focused.key, focused.task);
       case 'Delete':
@@ -525,7 +538,9 @@ export function Outline({
           const { project } = group;
           const editingProject = editing?.mode === 'project' && editing.rowKey === key;
           const projectDeferred = project?.deferUntil && Date.parse(project.deferUntil) > now.getTime() ? project.deferUntil : null;
-          const described = project && (project.deferUntil || project.dueAt || project.paused || project.droppedAt) && !editingProject;
+          const over = project !== undefined && !isOpenProject(project.status);
+          const paused = project?.status === ProjectStatus.paused;
+          const described = project && (project.deferUntil || project.dueAt || paused || over) && !editingProject;
           return (
             <section key={group.id} aria-labelledby={`heading-${group.id}`}>
               <h3
@@ -542,8 +557,9 @@ export function Outline({
                 <span id={`heading-${group.id}`}>{group.heading}</span>
                 {described && (
                   <span id={`heading-dates-${group.id}`} className="task-meta">
+                    {project.completedAt && <span className="completion">Completed {describeMoment(project.completedAt, now)}</span>}
                     {project.droppedAt && <span className="completion">Dropped {describeMoment(project.droppedAt, now)}</span>}
-                    {project.paused && <span className="availability">Paused</span>}
+                    {paused && <span className="availability">Paused</span>}
                     {project.deferUntil &&
                       (projectDeferred ? (
                         <span className="availability">Deferred until {describeDate(projectDeferred, 'defer', now)}</span>
@@ -551,11 +567,12 @@ export function Outline({
                         <span className="task-date">Deferred until {describeDate(project.deferUntil, 'defer', now)}</span>
                       ))}
                     {project.dueAt && (
-                      <span className={isOverdue(project.dueAt, now) ? 'task-date overdue' : 'task-date'}>Due {describeDate(project.dueAt, 'due', now)}</span>
+                      <span className={!over && isOverdue(project.dueAt, now) ? 'task-date overdue' : 'task-date'}>Due {describeDate(project.dueAt, 'due', now)}</span>
                     )}
                   </span>
                 )}
               </h3>
+              {prompt(key)}
               {editingProject && project && <ProjectDatesEditor project={project} onClose={() => setEditing(null)} />}
               {list}
               {group.tasks.length === 0 && draftAt === -1 && (group.newTask || visibility?.value === Visibility.available) && (

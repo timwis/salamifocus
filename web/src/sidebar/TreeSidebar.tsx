@@ -1,6 +1,8 @@
 import { nameProblem, normaliseName, positionAt } from '@salamifocus/domain';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
+import type { Question } from '../lifecycle.ts';
+import { PROMPT, Prompt } from '../Prompt.tsx';
 
 /** An item in a sidebar tree. Items with `children` can hold other items. */
 export interface TreeNode {
@@ -24,7 +26,8 @@ export interface SidebarAction<N extends TreeNode> {
   key: string;
   /** The button's text for this item, or null when the action does not apply to it. */
   label: (node: N) => string | null;
-  run: (node: N) => Promise<void>;
+  /** Answers what to ask first, if anything. */
+  run: (node: N) => Promise<Question | null | void>;
 }
 
 export interface TreeSidebarProps<N extends TreeNode> {
@@ -105,8 +108,32 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
   const focusIndex = current.index;
   const focused = rows[focusIndex] ?? null;
   const setFocusedId = current.set;
-  const focusKey = editing?.mode === 'create' ? 'draft' : (current.key ?? EMPTY);
+  // Something to agree to before an action goes ahead, asked beneath the item it is about.
+  const [asking, setAsking] = useState<{ id: string; question: Question } | null>(null);
+  const focusKey = asking ? PROMPT : editing?.mode === 'create' ? 'draft' : (current.key ?? EMPTY);
   const roving = useRovingFocus<HTMLUListElement>(focusKey);
+  // The item a question is about can disappear, which takes the question with it.
+  const askedGone = asking !== null && !rows.some((r) => r.node.id === asking.id);
+  useEffect(() => {
+    if (askedGone) setAsking(null);
+  }, [askedGone]);
+
+  /** Runs an action on an item, asking what it needs to first. */
+  async function act(id: string, action: Promise<Question | null | void>) {
+    const question = await action;
+    if (!question) return;
+    roving.claim();
+    setFocusedId(id);
+    setAsking({ id, question });
+  }
+
+  function answer(run: Question['choices'][number]['run'] | null) {
+    if (!asking) return;
+    setAsking(null);
+    roving.claim();
+    setFocusedId(asking.id);
+    if (run) void act(asking.id, run());
+  }
 
   const selected = new Set(selection);
   const expandable = (node: N) => node.children !== undefined && (node.children.length > 0 || createsInside(node));
@@ -201,7 +228,7 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     if (newKind) return handled(), startCreating(newKind);
     if (!focused) return;
     const action = !ctrlKey && !metaKey && !altKey ? actions.find((a) => a.key.toLowerCase() === key && a.label(focused.node) !== null) : undefined;
-    if (action) return handled(), void action.run(focused.node);
+    if (action) return handled(), void act(focused.node.id, action.run(focused.node));
 
     if (altKey) {
       if (key === 'ArrowUp') return handled(), reorder(focused, -1);
@@ -315,6 +342,11 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
               {renaming ? <NameEditor label="Name" initial={node.name} onDone={finishEditing} /> : <span className="name">{node.name}</span>}
               {badge && !renaming && <span className="badge">{badge}</span>}
             </li>,
+            asking?.id === node.id ? (
+              <li key="prompt" role="none" className="tree-prompt">
+                <Prompt question={asking.question} onAnswer={answer} onLeave={() => setAsking(null)} />
+              </li>
+            ) : null,
             editing?.mode === 'create' && editing.afterKey === node.id ? draft : null,
           ];
         })}
@@ -346,7 +378,7 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
               aria-label={`${label} ${focused.node.name}`}
               title={`${label} (${action.key})`}
               aria-keyshortcuts={action.key}
-              onClick={() => void action.run(focused.node)}
+              onClick={() => void act(focused.node.id, action.run(focused.node))}
             >
               {label}
             </button>

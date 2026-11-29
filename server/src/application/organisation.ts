@@ -1,7 +1,8 @@
-import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectStatus, wouldNestInItself, type ProjectKind } from '@salamifocus/domain';
+import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
+import { beneathOf } from './recurrence.ts';
 import { Rejection } from './rejection.ts';
 
 export function checkName(name: string): string {
@@ -22,11 +23,12 @@ async function checkFolderExists(mutations: Mutations, folderId: string | null |
   }
 }
 
-/** Checks that work can be put in a project: it exists and has not been dropped. */
+/** Checks that work can be put in a project: it exists and has not been completed or dropped. */
 export async function checkOpenProject(mutations: Mutations, projectId: string): Promise<void> {
   const project = await mutations.read('project', projectId);
   if (!project) throw new Rejection('not_found', 'That project no longer exists.');
-  // Another device may have dropped it while this one was offline.
+  // Another device may have finished or dropped it while this one was offline.
+  if (project.completed_at !== null) throw new Rejection('project_completed', 'That project has already been completed.');
   if (project.dropped_at !== null) throw new Rejection('project_dropped', 'That project has been dropped.');
 }
 
@@ -246,6 +248,35 @@ export const resumeProject: OperationDefinition<ProjectArgs> = {
   },
 };
 
+export interface CompleteProjectArgs {
+  projectId: string;
+  completedAt: string;
+}
+
+/**
+ * Completes a project, and with it every unfinished task in it; their repeats end. What was dropped stays dropped. A
+ * single-action list is never completed. A client asks the user before completing any tasks.
+ */
+export const completeProject: OperationDefinition<CompleteProjectArgs> = {
+  name: OperationName.completeProject,
+  parse(input, now) {
+    const a = args.record(input);
+    return { projectId: args.uuid(a, 'projectId'), completedAt: args.timestamp(a, 'completedAt', now) };
+  },
+  async apply(mutations, { projectId, completedAt }) {
+    await mutations.lock('task-hierarchy');
+    const project = await mutations.read('project', projectId);
+    if (!project) throw new Rejection('not_found', 'That project no longer exists.');
+    if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
+    if (project.completed_at !== null || project.dropped_at !== null) return;
+    const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
+    for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
+      if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
+    }
+    await mutations.update('project', projectId, { completed_at: completedAt });
+  },
+};
+
 export interface DropProjectArgs {
   projectId: string;
   droppedAt: string;
@@ -261,19 +292,19 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
   async apply(mutations, { projectId, droppedAt }) {
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
-    if (project.dropped_at !== null) return;
+    if (project.completed_at !== null || project.dropped_at !== null) return;
     await mutations.update('project', projectId, { dropped_at: droppedAt });
   },
 };
 
-/** Restores a dropped project or single-action list, with its tasks as they were. */
+/** Brings back a completed or dropped project. Tasks completed with it stay completed; dropped ones were never changed. */
 export const reopenProject: OperationDefinition<ProjectArgs> = {
   name: OperationName.reopenProject,
   parse(input) {
     return { projectId: args.uuid(args.record(input), 'projectId') };
   },
   async apply(mutations, { projectId }) {
-    await mutations.update('project', projectId, { dropped_at: null });
+    await mutations.update('project', projectId, { completed_at: null, dropped_at: null });
   },
 };
 
@@ -288,6 +319,7 @@ export const organisationOperations = [
   setProjectDue,
   pauseProject,
   resumeProject,
+  completeProject,
   dropProject,
   reopenProject,
 ];

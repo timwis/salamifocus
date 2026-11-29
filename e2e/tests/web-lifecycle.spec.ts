@@ -206,3 +206,44 @@ test('D drops a project from the sidebar or its heading, and Everything brings i
   await expect(rows.first()).not.toContainText('Dropped');
   await expect(item).not.toHaveAttribute('data-badge', 'Dropped');
 });
+
+test('E completes a project from the sidebar, asking first when it has unfinished tasks; Space does on its heading', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const speech = `Wedding speech (${run})`;
+  const { projectId } = await phone.createProject(speech, { position: 'aF' });
+  const { taskId: draft } = await phone.createTask(projectId, `Write a draft ${run}`, 'a0');
+  const { taskId: monthly } = await phone.createTask(projectId, `Practise monthly ${run}`, 'a1');
+  await phone.repeat(monthly, RepeatMode.afterCompletion);
+  await openProject(page, projectId);
+  const rows = rowsOf(page, speech);
+  const item = sidebar(page).getByRole('treeitem', { name: speech });
+  await expect(rows.nth(1)).toContainText('Repeats');
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('e');
+  await expect(prompt(page)).toContainText(`Complete “${speech}” and 2 unfinished tasks in it? 1 repeating task among them will stop repeating.`);
+  await expect(prompt(page).getByRole('button', { name: 'Complete all' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('e');
+  await expect(prompt(page).getByRole('button', { name: 'Complete all' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveCount(0);
+  await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();
+  await expect.poll(async () => (await server.task(draft))?.completedAt ?? null).not.toBeNull();
+  expect(await server.task(await successorId(monthly))).toBeNull();
+
+  await page.keyboard.press('v');
+  await expect(item).toHaveAttribute('data-badge', 'Completed');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Home');
+  const heading = page.getByRole('heading', { level: 3, name: speech });
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(item).not.toHaveAttribute('data-badge', 'Completed');
+  // Its tasks stay completed, so completing it again needs no asking.
+  await page.keyboard.press('Space');
+  await expect(item).toHaveAttribute('data-badge', 'Completed');
+  await expect(prompt(page)).toHaveCount(0);
+});

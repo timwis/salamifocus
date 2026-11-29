@@ -338,3 +338,53 @@ describe('dropping a project', () => {
     assert.equal(await dropProject(crypto.randomUUID()), 'not_found');
   });
 });
+
+describe('completing a project', () => {
+  const completeProject = (projectId: string) => perform(OperationName.completeProject, { projectId, completedAt: at });
+
+  it('completes its unfinished tasks with it, ending their repeats and leaving dropped ones dropped', async () => {
+    const id = await project('Wedding speech');
+    const draft = await addTask(id, 'Write a draft');
+    const anecdote = await addTask(id, 'Find an anecdote', draft);
+    const joke = await addTask(id, 'Write a joke', null, 'a1');
+    const practise = await addTask(id, 'Practise monthly', null, 'a2');
+    await repeating(practise);
+    await drop(joke, '2026-11-13T12:00:00.000Z');
+
+    assert.equal(await completeProject(id), 'applied');
+
+    assert.equal(await status(id), 'completed');
+    assert.deepEqual(await Promise.all([draft, anecdote, practise, joke].map(completedAt)), [at, at, at, null]);
+    assert.equal(await h.application.task(await successorId(practise)), null);
+    assert.deepEqual(await h.application.projects([id]), []);
+    assert.deepEqual(await titles(id, 'everything'), ['Write a draft', 'Find an anecdote', 'Write a joke', 'Practise monthly']);
+    assert.equal((await h.application.history(anecdote)).at(-1)?.operation, 'complete_project');
+    assert.equal(await perform(OperationName.createTask, { taskId: crypto.randomUUID(), projectId: id, title: 'x', position: 'a5', createdAt: at }), 'project_completed');
+
+    // Reopening the project leaves its tasks as completing it left them.
+    assert.equal(await perform(OperationName.reopenProject, { projectId: id }), 'applied');
+    assert.equal(await status(id), 'active');
+    assert.equal(await completedAt(draft), at);
+    assert.deepEqual(await titles(id), []);
+  });
+
+  it('is undone for the project too by reopening a task in it', async () => {
+    const id = await project('Tax return');
+    const file = await addTask(id, 'File the return');
+    await completeProject(id);
+
+    assert.equal(await reopen(file), 'applied');
+
+    assert.equal(await status(id), 'active');
+    assert.deepEqual(await titles(id), ['File the return']);
+  });
+
+  it('is refused for a single-action list, which can still be dropped', async () => {
+    const id = await project('Odds and ends', 'single_actions');
+
+    assert.equal(await completeProject(id), 'never_completed');
+    assert.equal(await perform(OperationName.dropProject, { projectId: id, droppedAt: at }), 'applied');
+    assert.equal(await status(id), 'dropped');
+    assert.equal(await completeProject(crypto.randomUUID()), 'not_found');
+  });
+});

@@ -25,6 +25,7 @@ interface ProjectRow {
   name: string;
   kind: string;
   status: string | null;
+  completed_at: string | null;
   dropped_at: string | null;
   folder_id: string | null;
   position: string;
@@ -46,7 +47,7 @@ const OrganisationContext = createContext<Organisation | null>(null);
  */
 export function OrganisationProvider({ children }: { children: ReactNode }) {
   const { data: folders } = useQuery<FolderRow>('SELECT id, name, parent_id, position FROM folders');
-  const { data: projects } = useQuery<ProjectRow>('SELECT id, name, kind, status, dropped_at, folder_id, position FROM projects');
+  const { data: projects } = useQuery<ProjectRow>('SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects');
   const value = useMemo(() => {
     const tree = buildTree(
       folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, position: f.position })),
@@ -79,6 +80,6 @@ export const useFolders = (): PlacedFolder[] => useOrganisationData().folders;
 export interface Projects {
   /** The projects and single-action lists there is still work to do in, in sidebar order, with their full paths. */
   open: PlacedProject[];
-  /** Every one, dropped ones too, so a task in one can still say which. */
+  /** Every one, completed and dropped ones too, so a task in one can still say which. */
   byId: Map<string, PlacedProject>;
 }

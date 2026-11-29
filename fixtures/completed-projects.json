@@ -1,0 +1,196 @@
+{
+  "scenario": "Completed projects",
+  "description": "Completing a project completes what was unfinished in it and takes it out of the work still to do.",
+  "examples": [
+    {
+      "name": "A completed project shows only under Everything, with its tasks",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "records": {
+        "folders": [
+          {
+            "id": "events",
+            "name": "Events",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "projects": [
+          {
+            "id": "speech",
+            "name": "Wedding speech",
+            "kind": "project",
+            "folder_id": "events",
+            "position": "a0",
+            "completed_at": "2026-11-14T15:30:00.000Z"
+          },
+          {
+            "id": "party",
+            "name": "Garden party",
+            "kind": "project",
+            "folder_id": "events",
+            "position": "a1"
+          }
+        ],
+        "tags": [
+          {
+            "id": "desk",
+            "name": "Desk",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "draft",
+            "title": "Write a draft",
+            "project_id": "speech",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": "2026-11-14T15:30:00.000Z"
+          },
+          {
+            "id": "joke",
+            "title": "Write a joke",
+            "project_id": "speech",
+            "parent_id": null,
+            "position": "a1",
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-13T12:00:00.000Z"
+          },
+          {
+            "id": "invite",
+            "title": "Send the invitations",
+            "project_id": "party",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T12:00:00.000Z",
+            "completed_at": null
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "draft-desk",
+            "task_id": "draft",
+            "tag_id": "desk"
+          },
+          {
+            "id": "joke-desk",
+            "task_id": "joke",
+            "tag_id": "desk"
+          },
+          {
+            "id": "invite-desk",
+            "task_id": "invite",
+            "tag_id": "desk"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "draft": [
+            "completed"
+          ],
+          "joke": [
+            "dropped"
+          ],
+          "invite": []
+        },
+        "perspectives": [
+          {
+            "perspective": "projects",
+            "selection": [
+              "events"
+            ],
+            "groups": [
+              {
+                "id": "party",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "projects",
+            "selection": [
+              "events"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "speech",
+                "tasks": [
+                  {
+                    "id": "draft",
+                    "depth": 1
+                  },
+                  {
+                    "id": "joke",
+                    "depth": 1
+                  }
+                ]
+              },
+              {
+                "id": "party",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "desk"
+            ],
+            "groups": [
+              {
+                "id": "desk",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "desk"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "desk",
+                "tasks": [
+                  {
+                    "id": "draft",
+                    "depth": 1
+                  },
+                  {
+                    "id": "joke",
+                    "depth": 1
+                  },
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

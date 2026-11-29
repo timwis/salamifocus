@@ -30,6 +30,7 @@ export const OperationName = {
   setProjectDue: 'set_project_due',
   pauseProject: 'pause_project',
   resumeProject: 'resume_project',
+  completeProject: 'complete_project',
   dropProject: 'drop_project',
   reopenProject: 'reopen_project',
   createTag: 'create_tag',

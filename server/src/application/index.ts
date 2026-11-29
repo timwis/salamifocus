@@ -159,7 +159,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
   async function organisation(): Promise<OrganisationNode[]> {
     const [folders, projects] = await Promise.all([
       sql`SELECT id, name, parent_id, position FROM folders`,
-      sql`SELECT id, name, kind, status, dropped_at, folder_id, position FROM projects`,
+      sql`SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects`,
     ]);
     return buildTree(
       folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, position: f.position })),

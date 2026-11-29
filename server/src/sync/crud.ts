@@ -319,6 +319,19 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { projectId: id };
   },
 
+  [OperationName.completeProject](entries) {
+    // The project comes first; then the client's own copy of completing the tasks in it.
+    const [completion, ...tasks] = entries;
+    const { id, data } = onlyUpdate(completion ? [completion] : [], 'projects', ['completed_at']);
+    if (typeof data.completed_at !== 'string') throw new Malformed('A completion must set when the project was completed.');
+    for (const entry of tasks) {
+      if (entry.op !== 'PATCH' || entry.table !== 'tasks' || typeof onlyColumns(entry, ['completed_at']).completed_at !== 'string') {
+        throw new Malformed('Completing a project only completes it and its tasks.');
+      }
+    }
+    return { projectId: id, completedAt: data.completed_at };
+  },
+
   [OperationName.dropProject](entries) {
     const { id, data } = onlyUpdate(entries, 'projects', ['dropped_at']);
     if (typeof data.dropped_at !== 'string') throw new Malformed('A drop must set when the project was dropped.');
@@ -326,8 +339,8 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
   },
 
   [OperationName.reopenProject](entries) {
-    const { id, data } = onlyUpdate(entries, 'projects', ['dropped_at']);
-    if (data.dropped_at !== null) throw new Malformed('Reopening a project must clear when it was dropped.');
+    const { id, data } = onlyUpdate(entries, 'projects', ['completed_at', 'dropped_at']);
+    if (Object.values(data).some((value) => value !== null)) throw new Malformed('Reopening a project must clear when it was completed or dropped.');
     return { projectId: id };
   },
 
