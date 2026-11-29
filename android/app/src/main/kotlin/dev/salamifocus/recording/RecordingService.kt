@@ -80,8 +80,12 @@ class RecordingService : Service() {
 
     private fun start() {
         notifications.createNotificationChannel(
-            // Low importance, so it makes no sound that would end up in the recording.
-            NotificationChannel(CHANNEL, "Voice capture", NotificationManager.IMPORTANCE_LOW),
+            // Not low importance: a lock screen can be set to hide silent notifications, and with them
+            // the way to stop. Sound and vibration are off, or they would end up in the recording.
+            NotificationChannel(CHANNEL, "Voice capture", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
         )
         try {
             if (Build.VERSION.SDK_INT >= 30) {
