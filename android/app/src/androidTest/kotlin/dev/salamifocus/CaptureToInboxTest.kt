@@ -182,6 +182,27 @@ class CaptureToInboxTest {
     }
 
     @Test
+    fun capturesDroppedOrDeletedOnTheWebLeaveTheInbox() {
+        val (dropped, deleted, shelved) = listOf("learn the oboe $run", "buy a second oboe $run", "find an oboe teacher $run")
+        listOf(dropped, deleted, shelved).forEach { capture(it); waitForTask(it, waitingToUpload = false) }
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val project = UUID.randomUUID().toString()
+        val now = "2026-11-29T10:00:00.000Z"
+        val created = mapOf("name" to "Music $run", "kind" to "project", "position" to "a0")
+        assertEquals("applied", web.write("create_project", "PUT", "projects", project, created))
+        assertEquals("applied", web.write("move_task", "PATCH", "tasks", localTaskId(shelved), mapOf("project_id" to project, "position" to "a0")))
+
+        assertEquals("applied", web.write("drop_task", "PATCH", "tasks", localTaskId(dropped), mapOf("dropped_at" to now)))
+        assertEquals("applied", web.write("delete_task", "PATCH", "tasks", localTaskId(deleted), mapOf("deleted_at" to now)))
+        waitForNoTask(dropped)
+        waitForNoTask(deleted)
+        // In a project with no tag it is still Inbox work, until the project is dropped.
+        waitForTask(shelved)
+        assertEquals("applied", web.write("drop_project", "PATCH", "projects", project, mapOf("dropped_at" to now)))
+        waitForNoTask(shelved)
+    }
+
+    @Test
     fun aCaptureThatCouldNotBeStoredStaysShownAfterTheNextCapture() {
         val failed = "this will not save $run"
         runBlocking {
@@ -227,6 +248,11 @@ class CaptureToInboxTest {
             compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
             throw AssertionError("\"$title\" never appeared in the Inbox", e)
         }
+    }
+
+    private fun waitForNoTask(title: String) {
+        val row = hasText(title) and hasAnyAncestor(hasTestTag("inbox"))
+        compose.waitUntil(timeoutMillis = 30_000) { compose.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun waitForText(text: String, substring: Boolean = false) {

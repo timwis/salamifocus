@@ -20,18 +20,21 @@ import java.util.UUID
  */
 class SimulatedWebClient private constructor(private val serverUrl: String, private val token: String) {
     /** Renames a task and returns the server's outcome ("applied" or "rejected"). */
-    fun rename(taskId: String, title: String): String {
+    fun rename(taskId: String, title: String): String = write("rename_task", "PATCH", "tasks", taskId, mapOf("title" to title))
+
+    /** One operation writing one row, returning the server's outcome. */
+    fun write(operation: String, method: String, table: String, id: String, data: Map<String, String>): String {
         val metadata = buildJsonObject {
             put("op_id", UUID.randomUUID().toString())
-            put("op", "rename_task")
+            put("op", operation)
         }.toString()
         val body = buildJsonObject {
             put("entries", buildJsonArray {
                 add(buildJsonObject {
-                    put("op", "PATCH")
-                    put("table", "tasks")
-                    put("id", taskId)
-                    putJsonObject("data") { put("title", title) }
+                    put("op", method)
+                    put("table", table)
+                    put("id", id)
+                    putJsonObject("data") { data.forEach { (column, value) -> put(column, value) } }
                     put("metadata", metadata)
                 })
             })
