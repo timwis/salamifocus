@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.os.SystemClock
 import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
-import dev.salamifocus.data.RECORDING_TYPE
 import dev.salamifocus.ui.MainActivity
 import dev.salamifocus.ui.RecordActivity
 import kotlinx.coroutines.CompletableDeferred
@@ -23,10 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.Instant
-import java.util.UUID
 
 /** What the voice recorder is doing, or what became of the last recording. */
 sealed interface RecordingState {
@@ -110,24 +106,23 @@ class RecordingService : Service() {
     private suspend fun record(stop: CompletableDeferred<Unit>) {
         val state = app.recordingState
         state.value = RecordingState.Starting
-        val captureId = UUID.randomUUID().toString()
-        val capturedAt = Instant.now()
-        val file = app.recordings.file(captureId)
+        val new = app.recordings.create()
+        var audio = new.file
         val recorder = try {
-            startRecorder(file, onError = { stop.complete(Unit) })
+            startRecorder(audio, onError = { stop.complete(Unit) })
         } catch (e: Exception) {
-            file.delete()
+            audio.delete()
             state.value = RecordingState.Failed("Could not start recording: ${e.message}")
             return
         }
         try {
             // Only claim to be recording once audio has reached the file.
-            while (file.length() == 0L && !stop.isCompleted) delay(10)
+            while (audio.length() == 0L && !stop.isCompleted) delay(10)
             if (!stop.isCompleted) {
-                state.value = RecordingState.Recording(captureId, SystemClock.elapsedRealtime())
+                state.value = RecordingState.Recording(new.captureId, SystemClock.elapsedRealtime())
                 // The Inbox entry is made now, so it is there even if this recording is never stopped.
                 // A failure is tried again, and reported, when the recording is saved.
-                runCatching { app.tasks.captureVoice(captureId, RECORDING_TYPE, capturedAt) }
+                runCatching { audio = app.recordings.addToInbox(new) }
                 stop.await()
             }
         } finally {
@@ -137,18 +132,18 @@ class RecordingService : Service() {
         }
 
         state.value = RecordingState.Saving
-        if (file.length() == 0L) {
-            file.delete()
+        if (audio.length() == 0L) {
+            audio.delete()
             state.value = RecordingState.Failed("Nothing was recorded.")
             return
         }
         state.value = try {
-            withContext(Dispatchers.IO) { app.recordings.flush(file) }
-            app.tasks.captureVoice(captureId, RECORDING_TYPE, capturedAt)
+            app.recordings.flush(audio)
+            app.recordings.addToInbox(new)
             if (stoppedFromNotification) notifySaved()
-            RecordingState.Saved(captureId)
+            RecordingState.Saved(new.captureId)
         } catch (e: Exception) {
-            RecordingState.Failed("Could not save the voice capture: ${e.message}")
+            RecordingState.Failed("Could not add the voice capture to the Inbox: ${e.message}. The recording is kept, and added when the app next starts.")
         }
     }
 

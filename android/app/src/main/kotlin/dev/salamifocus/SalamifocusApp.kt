@@ -39,7 +39,10 @@ class SalamifocusApp : Application() {
             dbFilename = "salamifocus.db",
         )
         tasks = Tasks(database)
-        recordings = Recordings(this)
+        recordings = Recordings(this, tasks)
+        // Listed now, before anything can start a new recording.
+        val cutOff = recordings.unadded()
+        scope.launch { recordings.recover(cutOff) }
 
         // Sync whenever there is a session. Signing out stops syncing but keeps
         // local data, including changes that have not uploaded yet.

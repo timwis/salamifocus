@@ -19,6 +19,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.powersync.db.getString
 import com.powersync.db.getStringOptional
+import dev.salamifocus.data.UnaddedRecording
+import dev.salamifocus.data.voiceCaptureTitle
 import dev.salamifocus.recording.RecordingService
 import dev.salamifocus.recording.RecordingState
 import dev.salamifocus.ui.RecordActivity
@@ -109,6 +111,25 @@ class VoiceCaptureTest {
 
         waitForText("Stop and save")
         assertEquals(first, app.recordingState.value)
+    }
+
+    @Test
+    fun aRecordingCutOffBeforeItReachedTheInboxIsAddedWhenRecovered() {
+        openShortcut()
+        val spoken = waitForRecording()
+        Thread.sleep(1_000)
+        compose.onNodeWithText("Stop and save").performClick()
+        waitForText("Saved on this phone")
+        // What a process killed in the moment before the entry was made leaves behind.
+        val cutOff = app.recordings.create()
+        app.recordings.file(spoken.captureId).copyTo(cutOff.file)
+        assertNull(capturedTitle(cutOff.captureId))
+
+        runBlocking { app.recordings.recover(app.recordings.unadded()) }
+
+        assertEquals(voiceCaptureTitle(cutOff.capturedAt), capturedTitle(cutOff.captureId))
+        assertTrue(secondsOfAudio(app.recordings.file(cutOff.captureId)) > 0.5)
+        assertEquals(emptyList<UnaddedRecording>(), app.recordings.unadded())
     }
 
     private fun openShortcut() {
