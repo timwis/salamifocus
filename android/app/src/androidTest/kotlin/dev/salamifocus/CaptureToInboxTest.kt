@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
@@ -173,6 +175,11 @@ class CaptureToInboxTest {
         val renamed = "Ring the plumber $run"
         assertEquals("applied", web.rename(taskId, renamed))
         waitForTask(renamed)
+
+        // Its recording plays from the Inbox.
+        val play = hasTestTag("play") and hasAnyAncestor(hasText(renamed))
+        compose.onNode(play).performClick()
+        compose.onNode(play and hasText("Stop playing")).assertExists()
     }
 
     @Test

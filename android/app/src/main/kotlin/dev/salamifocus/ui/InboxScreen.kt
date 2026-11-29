@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.powersync.sync.SyncStatusData
 import dev.salamifocus.SalamifocusApp
+import dev.salamifocus.recording.RecordingService
+import dev.salamifocus.recording.RecordingState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -35,6 +38,8 @@ fun InboxScreen(app: SalamifocusApp) {
     val pending by remember { app.tasks.pendingUploads() }.collectAsStateWithLifecycle(initialValue = 0L)
     val status by remember { app.database.currentStatus.asFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val capture = rememberCaptureState(app)
+    val recorder by app.recordingState.collectAsStateWithLifecycle()
+    val playback = rememberPlayback()
     val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
@@ -61,16 +66,34 @@ fun InboxScreen(app: SalamifocusApp) {
         }
         LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).testTag("inbox")) {
             items(inbox, key = { it.id }) { task ->
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {}) {
-                    Text(task.title)
-                    if (task.waitingToUpload) {
-                        Text("Waiting to upload", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(task.title)
+                        if (task.waitingToUpload) {
+                            Text("Waiting to upload", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
                     }
+                    task.recordingId?.let { RecordingControl(app, recorder, playback, it) }
                 }
                 HorizontalDivider()
             }
         }
     }
+}
+
+/** Plays a voice capture's recording, or stops it if it is still being recorded. */
+@Composable
+private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, playback: Playback, captureId: String) {
+    val context = LocalContext.current
+    if ((recorder as? RecordingState.Recording)?.captureId == captureId) {
+        TextButton(onClick = { RecordingService.stop(context) }) { Text("Stop recording") }
+        return
+    }
+    val recording = app.recordings.file(captureId)
+    if (remember(captureId, recorder) { recording.exists() }) PlayButton(playback, recording)
 }
 
 private fun describe(status: SyncStatusData?, pending: Long): String {

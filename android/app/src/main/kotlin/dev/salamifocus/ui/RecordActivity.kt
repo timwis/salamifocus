@@ -151,6 +151,7 @@ private fun RecordScreen(
     onOpenInbox: () -> Unit,
 ) {
     val state by app.recordingState.collectAsStateWithLifecycle()
+    val playback = rememberPlayback()
     // Marks launch as complete for `am start` and logcat timings once audio is being recorded.
     ReportDrawnWhen { state is RecordingState.Recording }
     LaunchedEffect(state is RecordingState.Recording) {
@@ -186,7 +187,11 @@ private fun RecordScreen(
             is RecordingState.Saved -> {
                 current.interruption?.let { Text("Recording stopped early. $it", color = MaterialTheme.colorScheme.error) }
                 Text("Saved on this phone", modifier = announced)
-                Button(onClick = onRecord) { Text("Record another") }
+                PlayButton(playback, app.recordings.file(current.captureId))
+                Button(onClick = {
+                    playback.stop()
+                    onRecord()
+                }) { Text("Record another") }
             }
             is RecordingState.Failed -> {
                 Text(current.reason, color = MaterialTheme.colorScheme.error, modifier = announced)

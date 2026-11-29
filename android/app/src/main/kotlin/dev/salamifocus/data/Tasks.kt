@@ -3,6 +3,7 @@ package dev.salamifocus.data
 import com.powersync.PowerSyncDatabase
 import com.powersync.db.getLong
 import com.powersync.db.getString
+import com.powersync.db.getStringOptional
 import com.powersync.db.schema.Column
 import com.powersync.db.schema.Index
 import com.powersync.db.schema.IndexedColumn
@@ -44,6 +45,8 @@ val AppSchema = Schema(
         Table(
             name = "captures",
             columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("recording_type"), Column.text("captured_at")),
+            // Indexed by task, since the Inbox looks up each task's recording.
+            indexes = listOf(Index("task", listOf(IndexedColumn.ascending("task_id")))),
             options = synced,
         ),
         Table(
@@ -76,7 +79,8 @@ private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.
 /** What a voice capture is called until its words are known: when it was made, on this phone's clock. */
 fun voiceCaptureTitle(capturedAt: Instant): String = "Voice capture, ${titleTime.format(capturedAt.atZone(ZoneId.systemDefault()))}"
 
-data class InboxTask(val id: String, val title: String, val waitingToUpload: Boolean)
+/** [recordingId] is the capture id of a voice capture's recording, and null for other tasks. */
+data class InboxTask(val id: String, val title: String, val waitingToUpload: Boolean, val recordingId: String?)
 
 // Whether a local change to the task with this id has not uploaded yet. The
 // subquery does not depend on the row, so SQLite reads the queue once per query.
@@ -134,11 +138,17 @@ class Tasks(private val db: PowerSyncDatabase) {
      */
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
-            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting FROM tasks t WHERE t.completed_at IS NULL " +
+            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id FROM tasks t " +
+                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.completed_at IS NULL " +
                 "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
                 "ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->
-            InboxTask(id = cursor.getString("id"), title = cursor.getString("title"), waitingToUpload = cursor.getLong("waiting") != 0L)
+            InboxTask(
+                id = cursor.getString("id"),
+                title = cursor.getString("title"),
+                waitingToUpload = cursor.getLong("waiting") != 0L,
+                recordingId = cursor.getStringOptional("recording_id"),
+            )
         }
 
     /** Whether a task still has changes waiting to upload, starting from the database's current answer. */

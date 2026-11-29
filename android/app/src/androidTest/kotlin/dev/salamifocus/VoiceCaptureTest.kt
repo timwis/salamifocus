@@ -80,6 +80,11 @@ class VoiceCaptureTest {
         val audio = app.recordings.file(recording.captureId)
         assertTrue("$audio is kept in the app's files, not its cache", audio.path.startsWith(app.filesDir.path))
         assertTrue("At least a second of audio", secondsOfAudio(audio) > 1.0)
+
+        compose.onNodeWithText("Play").performClick()
+        waitForText("Stop playing")
+        // It plays to the end by itself.
+        waitForText("Play")
     }
 
     @Test
