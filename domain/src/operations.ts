@@ -33,6 +33,7 @@ export const OperationName = {
   completeProject: 'complete_project',
   dropProject: 'drop_project',
   reopenProject: 'reopen_project',
+  deleteProject: 'delete_project',
   createTag: 'create_tag',
   renameTag: 'rename_tag',
   moveTag: 'move_tag',

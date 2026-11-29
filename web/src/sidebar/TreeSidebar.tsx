@@ -24,6 +24,8 @@ export interface NewItemKind {
 /** Something that can be done to the current item, with its key and button. */
 export interface SidebarAction<N extends TreeNode> {
   key: string;
+  /** Other keys that do the same. */
+  aliases?: readonly string[];
   /** The button's text for this item, or null when the action does not apply to it. */
   label: (node: N) => string | null;
   /** Answers what to ask first, if anything. */
@@ -227,7 +229,9 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     const newKind = !ctrlKey && !metaKey && !altKey ? newKinds.find((k) => k.key.toLowerCase() === key) : undefined;
     if (newKind) return handled(), startCreating(newKind);
     if (!focused) return;
-    const action = !ctrlKey && !metaKey && !altKey ? actions.find((a) => a.key.toLowerCase() === key && a.label(focused.node) !== null) : undefined;
+    // A letter is typed unshifted; other keys, such as Delete, go by name.
+    const pressed = (k: string) => (k.length === 1 ? k.toLowerCase() : k) === key;
+    const action = !ctrlKey && !metaKey && !altKey ? actions.find((a) => [a.key, ...(a.aliases ?? [])].some(pressed) && a.label(focused.node) !== null) : undefined;
     if (action) return handled(), void act(focused.node.id, action.run(focused.node));
 
     if (altKey) {

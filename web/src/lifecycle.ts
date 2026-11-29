@@ -1,4 +1,4 @@
-import { completeProject, completeTask, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
+import { completeProject, completeTask, deleteProject, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -75,5 +75,15 @@ export async function remove(task: { id: string; title: string }, confirmed = fa
   return {
     message: `Delete “${task.title}” and ${count(beneath, 'task')} beneath it?`,
     choices: [{ label: 'Delete all', run: () => remove(task, true) }],
+  };
+}
+
+/** Deletes a project or single-action list, first asking when it has any tasks, which are deleted with it. */
+export async function removeProject(project: { id: string; name: string }, confirmed = false): Promise<Question | null> {
+  const tasks = await deleteProject(project.id, confirmed);
+  if (tasks === null) return null;
+  return {
+    message: `Delete “${project.name}” and ${count(tasks, 'task')} in it?`,
+    choices: [{ label: 'Delete all', run: () => removeProject(project, true) }],
   };
 }

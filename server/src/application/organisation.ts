@@ -26,7 +26,7 @@ async function checkFolderExists(mutations: Mutations, folderId: string | null |
 /** Checks that work can be put in a project: it exists and has not been completed or dropped. */
 export async function checkOpenProject(mutations: Mutations, projectId: string): Promise<void> {
   const project = await mutations.read('project', projectId);
-  if (!project) throw new Rejection('not_found', 'That project no longer exists.');
+  if (!project || project.deleted_at !== null) throw new Rejection('not_found', 'That project no longer exists.');
   // Another device may have finished or dropped it while this one was offline.
   if (project.completed_at !== null) throw new Rejection('project_completed', 'That project has already been completed.');
   if (project.dropped_at !== null) throw new Rejection('project_dropped', 'That project has been dropped.');
@@ -268,7 +268,7 @@ export const completeProject: OperationDefinition<CompleteProjectArgs> = {
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
-    if (project.completed_at !== null || project.dropped_at !== null) return;
+    if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
     const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
     for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
@@ -308,6 +308,33 @@ export const reopenProject: OperationDefinition<ProjectArgs> = {
   },
 };
 
+export interface DeleteProjectArgs {
+  projectId: string;
+  deletedAt: string;
+}
+
+/**
+ * Deletes a project or single-action list and every task in it: no view shows them again, but they are kept, with this
+ * operation in history. A client asks the user first when it has any tasks.
+ */
+export const deleteProject: OperationDefinition<DeleteProjectArgs> = {
+  name: OperationName.deleteProject,
+  parse(input, now) {
+    const a = args.record(input);
+    return { projectId: args.uuid(a, 'projectId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+  },
+  async apply(mutations, { projectId, deletedAt }) {
+    await mutations.lock('task-hierarchy');
+    const project = await mutations.read('project', projectId);
+    if (!project) throw new Rejection('not_found', 'That project no longer exists.');
+    if (project.deleted_at !== null) return;
+    for (const t of await mutations.list('task', { column: 'project_id', value: projectId })) {
+      if (t.deleted_at === null) await mutations.update('task', t.id as string, { deleted_at: deletedAt });
+    }
+    await mutations.update('project', projectId, { deleted_at: deletedAt });
+  },
+};
+
 export const organisationOperations = [
   createFolder,
   renameFolder,
@@ -322,4 +349,5 @@ export const organisationOperations = [
   completeProject,
   dropProject,
   reopenProject,
+  deleteProject,
 ];

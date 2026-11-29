@@ -247,3 +247,27 @@ test('E completes a project from the sidebar, asking first when it has unfinishe
   await expect(item).toHaveAttribute('data-badge', 'Completed');
   await expect(prompt(page)).toHaveCount(0);
 });
+
+test('Delete removes a project and its tasks after asking, from the sidebar', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const greenhouse = `Greenhouse (${run})`;
+  const { projectId } = await phone.createProject(greenhouse, { position: 'aG' });
+  const { taskId: glaze } = await phone.createTask(projectId, `Glaze it ${run}`, 'a0');
+  await openProject(page, projectId);
+  const item = sidebar(page).getByRole('treeitem', { name: greenhouse });
+  await expect(rowsOf(page, greenhouse)).toHaveCount(1);
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText(`Delete “${greenhouse}” and 1 task in it?`);
+  await expect(prompt(page).getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(item).toHaveCount(0);
+  await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();
+  await expect(page.getByRole('heading', { level: 3, name: greenhouse })).toHaveCount(0);
+  await expect.poll(async () => server.task(glaze)).toBeNull();
+  // Not even under Everything.
+  await page.keyboard.press('v');
+  await expect(item).toHaveCount(0);
+});

@@ -337,6 +337,18 @@ describe('uploading a client transaction', () => {
     assert.deepEqual((await upload([reopened])).map((r) => r.outcome), ['applied']);
   });
 
+  it('deletes a project with the client’s own copy of deleting its tasks', async () => {
+    const projectId = crypto.randomUUID();
+    const taskId = crypto.randomUUID();
+    await upload([{ op: 'PUT', table: 'projects', id: projectId, data: { name: 'Greenhouse', kind: 'project', folder_id: null, position: 'a0' }, metadata: operationMetadata(OperationName.createProject) }]);
+    await upload([{ op: 'PUT', table: 'tasks', id: taskId, data: { title: 'Glaze it', project_id: projectId, position: 'a0', created_at: '2026-11-13T10:00:00.000Z' }, metadata: operationMetadata(OperationName.createTask) }]);
+    const metadata = operationMetadata(OperationName.deleteProject);
+    const deleted = (table: string, id: string) => ({ op: 'PATCH', table, id, data: { deleted_at: '2026-11-14T15:30:00.000Z' }, metadata });
+
+    assert.deepEqual((await upload([deleted('projects', projectId), deleted('tasks', taskId)])).map((r) => r.outcome), ['applied']);
+    assert.equal(await h.application.task(taskId), null);
+  });
+
   it('drops and restores a project', async () => {
     const projectId = crypto.randomUUID();
     await upload([{ op: 'PUT', table: 'projects', id: projectId, data: { name: 'Pond', kind: 'project', folder_id: null, position: 'a0' }, metadata: operationMetadata(OperationName.createProject) }]);

@@ -388,3 +388,23 @@ describe('completing a project', () => {
     assert.equal(await completeProject(crypto.randomUUID()), 'not_found');
   });
 });
+
+describe('deleting a project', () => {
+  const deleteProject = (projectId: string) => perform(OperationName.deleteProject, { projectId, deletedAt: at });
+
+  it('hides it and its tasks from every view, keeping the deletion in their history', async () => {
+    const id = await project('Abandoned plan', 'single_actions');
+    const parent = await addTask(id, 'A step');
+    const child = await addTask(id, 'A step before it', parent);
+
+    assert.equal(await deleteProject(id), 'applied');
+
+    assert.equal(await status(id), undefined);
+    assert.deepEqual(await h.application.projects([id], 'everything'), []);
+    assert.deepEqual(await Promise.all([parent, child].map((taskId) => h.application.task(taskId))), [null, null]);
+    for (const recordId of [id, parent, child]) assert.equal((await h.application.history(recordId)).at(-1)?.operation, 'delete_project');
+    assert.equal(await deleteProject(id), 'applied');
+    assert.equal(await perform(OperationName.createTask, { taskId: crypto.randomUUID(), projectId: id, title: 'x', position: 'a5', createdAt: at }), 'not_found');
+    assert.equal(await deleteProject(crypto.randomUUID()), 'not_found');
+  });
+});

@@ -44,6 +44,7 @@ export const schema = new Schema({
       status: column.text,
       completed_at: column.text,
       dropped_at: column.text,
+      deleted_at: column.text,
       folder_id: column.text,
       position: column.text,
       defer_until: column.text,

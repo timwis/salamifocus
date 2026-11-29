@@ -344,6 +344,19 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { projectId: id };
   },
 
+  [OperationName.deleteProject](entries) {
+    // The project comes first; then the client's own copy of deleting its tasks.
+    const [deletion, ...tasks] = entries;
+    const { id, data } = onlyUpdate(deletion ? [deletion] : [], 'projects', ['deleted_at']);
+    if (typeof data.deleted_at !== 'string') throw new Malformed('A deletion must set when the project was deleted.');
+    for (const entry of tasks) {
+      if (entry.op !== 'PATCH' || entry.table !== 'tasks' || typeof onlyColumns(entry, ['deleted_at']).deleted_at !== 'string') {
+        throw new Malformed('Deleting a project only deletes it and its tasks.');
+      }
+    }
+    return { projectId: id, deletedAt: data.deleted_at };
+  },
+
   [OperationName.createTag](entries) {
     const { id, data } = onlyInsert(entries, 'tags', ['name', 'parent_id', 'position']);
     return { tagId: id, name: data.name, parentId: data.parent_id ?? null, position: data.position };

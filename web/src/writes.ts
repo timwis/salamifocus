@@ -416,6 +416,23 @@ async function reopenProjectIn(tx: Transaction, projectId: string) {
   await tx.execute('UPDATE projects SET completed_at = NULL, dropped_at = NULL, _metadata = ? WHERE id = ?', [operationMetadata(OperationName.reopenProject), projectId]);
 }
 
+/**
+ * Deletes a project or single-action list and every task in it, in one operation. With any tasks and no `confirmed`,
+ * nothing is written and this says how many there are.
+ */
+export function deleteProject(projectId: string, confirmed = false): Promise<number | null> {
+  const metadata = operationMetadata(OperationName.deleteProject);
+  const deletedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    const tasks = await tx.getAll<{ id: string }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [projectId]);
+    if (tasks.length > 0 && !confirmed) return tasks.length;
+    // The project comes first: the server reads the operation from it.
+    await tx.execute('UPDATE projects SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, projectId]);
+    for (const { id } of tasks) await tx.execute('UPDATE tasks SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, id]);
+    return null;
+  });
+}
+
 export function createTag(tagId: string, name: string, parentId: string | null, position: string) {
   return write(OperationName.createTag, 'INSERT INTO tags (id, name, parent_id, position, _metadata) VALUES (?, ?, ?, ?, ?)', (m) => [
     tagId,

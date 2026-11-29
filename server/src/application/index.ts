@@ -159,7 +159,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
   async function organisation(): Promise<OrganisationNode[]> {
     const [folders, projects] = await Promise.all([
       sql`SELECT id, name, parent_id, position FROM folders`,
-      sql`SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects`,
+      sql`SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects WHERE deleted_at IS NULL`,
     ]);
     return buildTree(
       folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, position: f.position })),
@@ -509,15 +509,15 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     };
   }
 
-  /** Applied operations that changed the task, its capture or its tags, oldest first. */
-  async function history(taskId: string): Promise<HistoryEntry[]> {
+  /** Applied operations that changed the task, its capture or its tags, or else the folder, project or tag, oldest first. */
+  async function history(id: string): Promise<HistoryEntry[]> {
     const rows = await sql`
       SELECT o.id AS op_id, o.name, o.actor_type, o.actor_id, o.source, o.recorded_at,
              ch.entity, ch.entity_id, ch.kind, ch.before, ch.after
       FROM changes ch JOIN operations o ON o.id = ch.operation_id
-      WHERE (ch.entity = 'task' AND ch.entity_id = ${taskId}::uuid)
-         OR (ch.entity = 'capture' AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${taskId}::uuid))
-         OR (ch.entity = 'task_tag' AND COALESCE(ch.after, ch.before)->>'task_id' = ${taskId})
+      WHERE (ch.entity IN ('task', 'folder', 'project', 'tag') AND ch.entity_id = ${id}::uuid)
+         OR (ch.entity = 'capture' AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${id}::uuid))
+         OR (ch.entity = 'task_tag' AND COALESCE(ch.after, ch.before)->>'task_id' = ${id})
       ORDER BY o.recorded_at, ch.id`;
     const entries = new Map<string, HistoryEntry>();
     for (const row of rows) {

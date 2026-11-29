@@ -17,7 +17,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
-import { complete, drop, finishProject, remove, reopen, type Question } from '../lifecycle.ts';
+import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
@@ -346,6 +346,7 @@ export function Outline({
         return handled(), void toggleDrop(focused.key, focused.task);
       case 'Delete':
       case 'Backspace':
+        if (focused?.kind === 'heading' && focused.group.project) return handled(), void act(focused.key, removeProject(focused.group.project));
         if (focused?.kind !== 'task') return;
         return handled(), void act(focused.key, remove(focused.task));
       case 'f':
