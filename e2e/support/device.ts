@@ -82,6 +82,13 @@ export class SimulatedDevice {
     return { projectId };
   }
 
+  /** Completes a project with no tasks in it. */
+  async completeProject(projectId: string): Promise<void> {
+    await this.upload([
+      { op: 'PATCH', table: 'projects', id: projectId, data: { completed_at: new Date().toISOString() }, metadata: operationMetadata(OperationName.completeProject) },
+    ]);
+  }
+
   /** Deletes a project with no tasks in it. */
   async deleteProject(projectId: string): Promise<void> {
     await this.upload([

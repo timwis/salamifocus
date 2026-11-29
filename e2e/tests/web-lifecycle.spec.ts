@@ -309,8 +309,20 @@ test('Delete removes an empty folder, and says why one with something in it stay
   await expect(prompt(page)).toHaveCount(0);
   await expect(item).toBeFocused();
 
-  await phone.deleteProject(projectId);
+  // With only a finished project left inside, it looks empty, so the question says why it is not.
+  await phone.completeProject(projectId);
   await expect(sidebar(page).getByRole('treeitem', { name: `Old letters (${run})` })).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText('What is in it is completed or dropped, so only Everything shows it.');
+  await page.keyboard.press('Enter');
+  await expect(item).toBeFocused();
+
+  // Under Everything, the project shows until its deletion arrives.
+  await page.keyboard.press('v');
+  const letters = sidebar(page).getByRole('treeitem', { name: `Old letters (${run})` });
+  await expect(letters).toBeVisible();
+  await phone.deleteProject(projectId);
+  await expect(letters).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(item).toHaveCount(0);
   await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();

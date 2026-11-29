@@ -97,7 +97,8 @@ export async function removeProject(project: { id: string; name: string }, confi
 export async function removeFolder(folder: { id: string; name: string }): Promise<Question | null> {
   const kept = await deleteFolder(folder.id);
   if (!kept) return null;
-  const hidden = kept.onlyFinished ? ' What is in it is completed or dropped: press V to show it.' : '';
+  // Said without naming a key, since what V shows next depends on what is shown now.
+  const hidden = kept.onlyFinished ? ' What is in it is completed or dropped, so only Everything shows it.' : '';
   return { message: `“${folder.name}” is not empty, so it stays. Move or delete what is in it first.${hidden}`, choices: [] };
 }
 
