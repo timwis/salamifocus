@@ -350,6 +350,156 @@
           }
         ]
       }
+    },
+    {
+      "name": "A dropped project's tasks count as dropped, and it shows only under Everything",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "records": {
+        "folders": [
+          {
+            "id": "hobbies",
+            "name": "Hobbies",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "projects": [
+          {
+            "id": "boat",
+            "name": "Restore a boat",
+            "kind": "project",
+            "folder_id": "hobbies",
+            "position": "a0",
+            "dropped_at": "2026-11-14T15:30:00.000Z"
+          },
+          {
+            "id": "welsh",
+            "name": "Learn Welsh",
+            "kind": "project",
+            "folder_id": "hobbies",
+            "position": "a1"
+          }
+        ],
+        "tags": [
+          {
+            "id": "weekend",
+            "name": "Weekend",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "hull",
+            "title": "Patch the hull",
+            "project_id": "boat",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": null
+          },
+          {
+            "id": "book",
+            "title": "Order a course book",
+            "project_id": "welsh",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "hull-weekend",
+            "task_id": "hull",
+            "tag_id": "weekend"
+          },
+          {
+            "id": "book-weekend",
+            "task_id": "book",
+            "tag_id": "weekend"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "hull": [
+            "dropped"
+          ],
+          "book": []
+        },
+        "perspectives": [
+          {
+            "perspective": "projects",
+            "selection": [
+              "hobbies"
+            ],
+            "groups": [
+              {
+                "id": "welsh",
+                "tasks": [
+                  {
+                    "id": "book",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "projects",
+            "selection": [
+              "boat"
+            ],
+            "visibility": "available",
+            "groups": []
+          },
+          {
+            "perspective": "projects",
+            "selection": [
+              "hobbies"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "boat",
+                "tasks": [
+                  {
+                    "id": "hull",
+                    "depth": 1
+                  }
+                ]
+              },
+              {
+                "id": "welsh",
+                "tasks": [
+                  {
+                    "id": "book",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "weekend"
+            ],
+            "groups": [
+              {
+                "id": "weekend",
+                "tasks": [
+                  {
+                    "id": "book",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

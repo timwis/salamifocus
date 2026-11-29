@@ -11,7 +11,11 @@ export async function checkParent(mutations: Mutations, projectId: string | null
   if (!parent || parent.deleted_at !== null) throw new Rejection('not_found', 'That task no longer exists.');
   // Another device may have completed it while this one was offline.
   if (parent.completed_at !== null) throw new Rejection('parent_completed', 'That task has already been completed.');
-  if (parent.dropped_at !== null) throw new Rejection('parent_dropped', 'That task has been dropped.');
+  const seen = new Set<string>();
+  for (let above: Row | null = parent; above && !seen.has(above.id as string); above = above.parent_id === null ? null : await mutations.read('task', above.parent_id as string)) {
+    seen.add(above.id as string);
+    if (above.dropped_at !== null) throw new Rejection('parent_dropped', 'That task has been dropped.');
+  }
   if (projectId === null || parent.project_id !== projectId) {
     throw new Rejection('different_project', 'A task can only go beneath another task in the same project.');
   }

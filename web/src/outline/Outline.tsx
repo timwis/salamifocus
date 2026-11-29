@@ -18,7 +18,7 @@ import { complete, drop, remove, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
-import { createTask, nestTask, reorderTask, toggleTaskFlag } from '../writes.ts';
+import { createTask, dropProject, nestTask, reopenProject, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
 import { repeatLabel } from './RepeatField.tsx';
 import { TaskEditor, type Field } from './TaskEditor.tsx';
@@ -50,8 +50,8 @@ export interface OutlineGroup {
    * and Alt+arrows change. Otherwise a task added to a project goes at its end.
    */
   ordered: boolean;
-  /** The project the group is, whose dates can be edited from its heading. */
-  project?: DatedProject & { paused: boolean };
+  /** The project the group is, whose dates can be edited and which can be dropped from its heading. */
+  project?: DatedProject & { name: string; paused: boolean; droppedAt: string | null };
   /**
    * A heading over this and the following groups that share it, such as a day in Forecast. In a section, the
    * group's own heading is a label rather than a row, and a group with no tasks is left out.
@@ -196,6 +196,9 @@ export function Outline({
   /** Drops a task, or restores a dropped one. A completed task is left as it is. */
   const toggleDrop = (key: string, task: OutlineTask) => (isDone(task) ? undefined : act(key, isDropped(task) ? reopen(task) : drop(task)));
 
+  /** Drops a project from its heading, or restores a dropped one. */
+  const toggleProjectDrop = (project: NonNullable<OutlineGroup['project']>) => (project.droppedAt ? reopenProject(project.id) : dropProject(project.id));
+
   function focusRow(index: number) {
     const row = rows[Math.max(0, Math.min(index, rows.length - 1))];
     if (!row) return;
@@ -325,6 +328,7 @@ export function Outline({
         if (focused?.kind !== 'task') return;
         return handled(), void toggleCompletion(focused.key, focused.task);
       case 'd':
+        if (focused?.kind === 'heading' && focused.group.project) return handled(), void toggleProjectDrop(focused.group.project);
         if (focused?.kind !== 'task') return;
         return handled(), void toggleDrop(focused.key, focused.task);
       case 'Delete':
@@ -521,7 +525,7 @@ export function Outline({
           const { project } = group;
           const editingProject = editing?.mode === 'project' && editing.rowKey === key;
           const projectDeferred = project?.deferUntil && Date.parse(project.deferUntil) > now.getTime() ? project.deferUntil : null;
-          const described = project && (project.deferUntil || project.dueAt || project.paused) && !editingProject;
+          const described = project && (project.deferUntil || project.dueAt || project.paused || project.droppedAt) && !editingProject;
           return (
             <section key={group.id} aria-labelledby={`heading-${group.id}`}>
               <h3
@@ -538,6 +542,7 @@ export function Outline({
                 <span id={`heading-${group.id}`}>{group.heading}</span>
                 {described && (
                   <span id={`heading-dates-${group.id}`} className="task-meta">
+                    {project.droppedAt && <span className="completion">Dropped {describeMoment(project.droppedAt, now)}</span>}
                     {project.paused && <span className="availability">Paused</span>}
                     {project.deferUntil &&
                       (projectDeferred ? (
@@ -553,7 +558,7 @@ export function Outline({
               </h3>
               {editingProject && project && <ProjectDatesEditor project={project} onClose={() => setEditing(null)} />}
               {list}
-              {group.tasks.length === 0 && draftAt === -1 && (
+              {group.tasks.length === 0 && draftAt === -1 && (group.newTask || visibility?.value === Visibility.available) && (
                 <p className="hint">
                   {visibility?.value === Visibility.available
                     ? 'Nothing available. Press V to show remaining tasks.'

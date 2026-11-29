@@ -44,7 +44,7 @@ export async function reopen(task: { id: string }, agreed: Agreed = {}): Promise
   if (!result) return null;
   if ('restores' in result) {
     return {
-      message: `“${result.restores}” above it was dropped. Restore that too, with everything dropped with it?`,
+      message: `“${result.restores}”, which it is in, was dropped. Restore that, with everything dropped with it?`,
       choices: [{ label: 'Restore', run: () => reopen(task, { ...agreed, restoreAbove: true }) }],
     };
   }

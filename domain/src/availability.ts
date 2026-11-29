@@ -6,7 +6,7 @@ import { ProjectStatus } from './organisation.ts';
 
 export const Unavailable = {
   completed: 'completed',
-  /** Dropped, itself or with a task it is beneath. */
+  /** Dropped, itself or with a task it is beneath or its project. */
   dropped: 'dropped',
   /** Waiting on an unfinished child (a prerequisite). */
   blocked: 'blocked',
@@ -20,7 +20,7 @@ export type Unavailable = (typeof Unavailable)[keyof typeof Unavailable];
 
 export interface AvailabilityFacts {
   completedAt: string | null;
-  /** When the task was dropped, itself or with a task it is beneath (see `droppedAtColumn`), or null. */
+  /** When the task was dropped, itself or with a task it is beneath or its project (see `droppedAtColumn`), or null. */
   droppedAt: string | null;
   /** How many of the task's children are unfinished and not dropped. A parent never blocks its children. */
   unfinishedChildren: number;
@@ -63,13 +63,15 @@ export const dueByColumn = inheritedDate('due_at', 'min', 'dueBy');
 export const projectStatusColumn = '(SELECT pr.status FROM projects pr WHERE pr.id = t.project_id) AS "projectStatus"';
 
 /**
- * SQL for the drop date in effect for a task (aliased `t`): the earliest among its own and those of the tasks it
- * is beneath. What is inside something dropped counts as dropped without a date of its own.
+ * SQL for the drop date in effect for a task (aliased `t`): the earliest among its own, those of the tasks it is
+ * beneath and its project's. What is inside something dropped counts as dropped without a date of its own.
  */
 const droppedAt = `(WITH RECURSIVE up(id, parent_id, value) AS (
     SELECT t.id, t.parent_id, t.dropped_at
     UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id
-  ) SELECT min(value) FROM up)`;
+  ) SELECT min(value) FROM (
+    SELECT value FROM up UNION ALL SELECT pr.dropped_at FROM projects pr WHERE pr.id = t.project_id
+  ) AS inherited)`;
 
 /** Selects `droppedAt`, the drop date in effect for a task. */
 export const droppedAtColumn = `${droppedAt} AS "droppedAt"`;

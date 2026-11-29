@@ -284,3 +284,57 @@ describe('deleting a task', () => {
     assert.deepEqual(await titles(id), []);
   });
 });
+
+const status = async (projectId: string) => {
+  const find = (nodes: Awaited<ReturnType<Harness['application']['organisation']>>): string | undefined =>
+    nodes.flatMap((node) => (node.type === 'folder' ? (find(node.children) ?? []) : node.id === projectId ? node.status : []))[0];
+  return find(await h.application.organisation());
+};
+
+describe('dropping a project', () => {
+  const dropProject = (projectId: string) => perform(OperationName.dropProject, { projectId, droppedAt: at });
+  const restore = (projectId: string) => perform(OperationName.reopenProject, { projectId });
+
+  it('counts its tasks as dropped while it is, and restoring it brings them back, still paused if it was', async () => {
+    const id = await project('Learn Welsh', 'single_actions');
+    const book = await addTask(id, 'Order a course book');
+    const done = await addTask(id, 'Find a tutor', null, 'a1');
+    await perform(OperationName.completeTask, { taskId: done, completedAt: '2026-11-13T12:00:00.000Z' });
+    await perform(OperationName.pauseProject, { projectId: id });
+
+    assert.equal(await dropProject(id), 'applied');
+
+    assert.equal(await status(id), 'dropped');
+    assert.deepEqual(await state(book), { droppedAt: at, completedAt: null, unavailable: ['dropped'] });
+    assert.deepEqual(await h.application.projects([id]), []);
+    assert.deepEqual(await titles(id, 'everything'), ['Order a course book', 'Find a tutor']);
+    assert.equal(await perform(OperationName.createTask, { taskId: crypto.randomUUID(), projectId: id, title: 'Revise', position: 'a5', createdAt: at }), 'project_dropped');
+
+    assert.equal(await restore(id), 'applied');
+
+    assert.equal(await status(id), 'paused');
+    assert.deepEqual((await state(book))?.unavailable, ['paused']);
+  });
+
+  it('is restored by restoring a task inside it', async () => {
+    const id = await project('Restore a boat');
+    const hull = await addTask(id, 'Patch the hull');
+    await dropProject(id);
+
+    assert.equal(await reopen(hull), 'applied');
+
+    assert.equal(await status(id), 'active');
+    assert.deepEqual((await state(hull))?.unavailable, []);
+  });
+
+  it('refuses a task moved into it, or put beneath one of its tasks', async () => {
+    const id = await project('Shelved');
+    const kept = await addTask(id, 'Kept for later');
+    const loose = await addTask(await project('Elsewhere'), 'Something else');
+    await dropProject(id);
+
+    assert.equal(await perform(OperationName.moveTask, { taskId: loose, projectId: id, position: 'a1' }), 'project_dropped');
+    assert.equal(await perform(OperationName.createTask, { taskId: crypto.randomUUID(), projectId: id, parentId: kept, title: 'x', position: 'a0', createdAt: at }), 'project_dropped');
+    assert.equal(await dropProject(crypto.randomUUID()), 'not_found');
+  });
+});

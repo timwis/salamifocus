@@ -1,6 +1,7 @@
 import { useQuery } from '@powersync/react';
 import {
   buildTree,
+  isOpenProject,
   isProjectKind,
   placedFolders,
   placedProjects,
@@ -24,6 +25,7 @@ interface ProjectRow {
   name: string;
   kind: string;
   status: string | null;
+  dropped_at: string | null;
   folder_id: string | null;
   position: string;
 }
@@ -44,7 +46,7 @@ const OrganisationContext = createContext<Organisation | null>(null);
  */
 export function OrganisationProvider({ children }: { children: ReactNode }) {
   const { data: folders } = useQuery<FolderRow>('SELECT id, name, parent_id, position FROM folders');
-  const { data: projects } = useQuery<ProjectRow>('SELECT id, name, kind, status, folder_id, position FROM projects');
+  const { data: projects } = useQuery<ProjectRow>('SELECT id, name, kind, status, dropped_at, folder_id, position FROM projects');
   const value = useMemo(() => {
     const tree = buildTree(
       folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, position: f.position })),
@@ -52,13 +54,14 @@ export function OrganisationProvider({ children }: { children: ReactNode }) {
         id: p.id,
         name: p.name,
         kind: isProjectKind(p.kind) ? p.kind : ProjectKind.project,
-        status: projectStatusOf(p.status),
+        status: projectStatusOf(p),
         folderId: p.folder_id,
         position: p.position,
       })),
     );
     const placed = placedProjects(tree);
-    return { tree, projects: { placed, byId: new Map(placed.map((p) => [p.project.id, p])) }, folders: placedFolders(tree) };
+    const open = placed.filter((p) => isOpenProject(p.project.status));
+    return { tree, projects: { open, byId: new Map(placed.map((p) => [p.project.id, p])) }, folders: placedFolders(tree) };
   }, [folders, projects]);
   return <OrganisationContext value={value}>{children}</OrganisationContext>;
 }
@@ -74,7 +77,8 @@ export const useProjects = (): Projects => useOrganisationData().projects;
 export const useFolders = (): PlacedFolder[] => useOrganisationData().folders;
 
 export interface Projects {
-  /** Every project and single-action list in sidebar order, with its full path. */
-  placed: PlacedProject[];
+  /** The projects and single-action lists there is still work to do in, in sidebar order, with their full paths. */
+  open: PlacedProject[];
+  /** Every one, dropped ones too, so a task in one can still say which. */
   byId: Map<string, PlacedProject>;
 }

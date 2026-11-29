@@ -19,6 +19,7 @@ import {
   projectStatusOf,
   scopeFolderColumn,
   settingsId,
+  projectShownUnder,
   projectsInSelection,
   pruneOutline,
   shownUnder,
@@ -158,11 +159,11 @@ export function createApplication({ sql, clock = () => new Date() }: Application
   async function organisation(): Promise<OrganisationNode[]> {
     const [folders, projects] = await Promise.all([
       sql`SELECT id, name, parent_id, position FROM folders`,
-      sql`SELECT id, name, kind, status, folder_id, position FROM projects`,
+      sql`SELECT id, name, kind, status, dropped_at, folder_id, position FROM projects`,
     ]);
     return buildTree(
       folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parent_id, position: f.position })),
-      projects.map((p) => ({ id: p.id, name: p.name, kind: p.kind, status: projectStatusOf(p.status), folderId: p.folder_id, position: p.position })),
+      projects.map((p) => ({ id: p.id, name: p.name, kind: p.kind, status: projectStatusOf(p), folderId: p.folder_id, position: p.position })),
     );
   }
 
@@ -408,7 +409,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
    * prerequisites. A task whose parent is not shown is shown at the top level.
    */
   async function projects(selection: string[], visibility: Visibility = Visibility.remaining): Promise<ProjectOutline[]> {
-    const selected = projectsInSelection(await organisation(), selection);
+    const selected = projectsInSelection(await organisation(), selection).filter((p) => projectShownUnder(visibility, p.status));
     if (selected.length === 0) return [];
     const now = clock();
     const ids = selected.map((p) => p.id);

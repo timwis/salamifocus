@@ -14,18 +14,29 @@ export function isProjectKind(value: unknown): value is ProjectKind {
   return value === ProjectKind.project || value === ProjectKind.singleActions;
 }
 
-/** Whether a project or single-action list is being worked on. A paused one can still be inspected and edited. */
+/**
+ * Whether a project or single-action list is being worked on. A paused one can still be inspected and edited.
+ * A dropped one has been decided against: it shows only under Everything.
+ */
 export const ProjectStatus = {
   active: 'active',
   paused: 'paused',
+  dropped: 'dropped',
 } as const;
 
 export type ProjectStatus = (typeof ProjectStatus)[keyof typeof ProjectStatus];
 
-/** A stored status as one the client knows, treating anything else (such as a project not yet synced back) as active. */
-export function projectStatusOf(value: unknown): ProjectStatus {
-  return value === ProjectStatus.paused ? ProjectStatus.paused : ProjectStatus.active;
+/**
+ * A project's status from its record. It is stored as active or paused (anything else, such as a project not yet
+ * synced back, counts as active), with the date it was dropped beside it, so restoring it brings that back.
+ */
+export function projectStatusOf(record: { status?: unknown; dropped_at?: unknown }): ProjectStatus {
+  if (record.dropped_at) return ProjectStatus.dropped;
+  return record.status === ProjectStatus.paused ? ProjectStatus.paused : ProjectStatus.active;
 }
+
+/** Whether there is still work to do in a project. */
+export const isOpenProject = (status: ProjectStatus): boolean => status === ProjectStatus.active || status === ProjectStatus.paused;
 
 export interface FolderRecord {
   id: string;
@@ -148,6 +159,14 @@ export function wouldNestInItself(
     seen.add(current);
   }
   return false;
+}
+
+/** The tree without the projects `keep` turns down. Folders stay, emptied or not. */
+export function pruneProjects(tree: readonly OrganisationNode[], keep: (project: ProjectNode) => boolean): OrganisationNode[] {
+  return tree.flatMap((node): OrganisationNode[] => {
+    if (node.type === 'folder') return [{ ...node, children: pruneProjects(node.children, keep) }];
+    return keep(node) ? [node] : [];
+  });
 }
 
 export interface PlacedProject {

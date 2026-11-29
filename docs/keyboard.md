@@ -100,15 +100,18 @@ Folders, projects and single-action lists. Selecting a folder shows every projec
 | S | New single-action list |
 | F | New folder |
 | P | Pause the project or single-action list, or resume it if it is paused |
+| D | Drop the project or single-action list, or restore it if it is dropped |
 | Alt+↑ / Alt+↓ | Move the item up or down among its siblings |
 | Alt+→ | Move the item into the folder just above it |
 | Alt+← | Move the item out of its folder |
 
 A new item goes at the end of the focused folder, or just after the focused project or list.
 
+A dropped project or list leaves Available and Remaining, with its tasks, and is listed only under Everything, marked **Dropped**. Its tasks count as dropped while it is, and restoring it brings them back as they were, paused again if it was paused. Nothing can be added or moved into it.
+
 A paused project stays in the sidebar, marked **Paused**, and can still be selected and edited. None of its tasks is available until it is resumed: they show under Remaining and Everything, never under Available. Its heading in the outline says **Paused**, and elsewhere (in Tags) its tasks say **Project paused**.
 
-With the mouse, click selects, Cmd/Ctrl+click adds or removes an item, and Shift+click selects a range. Double-click renames. The **+ Project**, **+ List** and **+ Folder** buttons below the sidebar do the same as N, S and F, and the **Pause** or **Resume** button does the same as P for the current item.
+With the mouse, click selects, Cmd/Ctrl+click adds or removes an item, and Shift+click selects a range. Double-click renames. The **+ Project**, **+ List** and **+ Folder** buttons below the sidebar do the same as N, S and F, and the **Pause** or **Resume** and **Drop** or **Restore** buttons do the same as P and D for the current item.
 
 ## Tags sidebar
 
@@ -139,7 +142,7 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 | Enter | Edit the task, starting in its title. On a project heading: edit the project's dates |
 | P | Edit the task's project |
 | T | Edit the task's tags |
-| D | Drop the task: decide against it without doing it. It leaves Available and Remaining, and every task beneath it counts as dropped with it. A repeating task asks first: **Skip this occurrence** (Enter), which creates the next one, or **Drop completely**. On a dropped task, under Everything: restore it (Space does the same), which brings back what was beneath it as it was; inside something else that was dropped, you are asked before that is restored too. A completed task is left as it is |
+| D | On a project heading: drop the project, or restore it. On a task: drop it, that is, decide against it without doing it. It leaves Available and Remaining, and every task beneath it counts as dropped with it. A repeating task asks first: **Skip this occurrence** (Enter), which creates the next one, or **Drop completely**. On a dropped task, under Everything: restore it (Space does the same), which brings back what was beneath it as it was; inside something else that was dropped, you are asked before that is restored too. A completed task is left as it is |
 | Delete or Backspace | Delete the task: no view shows it again, though it is kept in history. With tasks beneath it, you are asked first, and they are deleted with it (Enter) or nothing is (Escape) |
 | F | Flag the task, or take its flag away if it is flagged. A flag says you intend to do the task now; it stays while the task is deferred or blocked, and the tasks beneath it are not flagged with it. Flagged rows show an orange flag at their end, which can be clicked to do the same |
 | Space | Complete the task. It leaves the outline (except under Everything) and the row now in its place becomes current. With unfinished tasks beneath it, you are asked first, then they are all completed together (Enter) or nothing is (Escape); the question says how many repeating tasks among them will stop repeating. Marking it unfinished again leaves those completed. On a dropped task, under Everything: restore it, as D does. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |

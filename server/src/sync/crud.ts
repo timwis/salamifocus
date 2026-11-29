@@ -319,6 +319,18 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { projectId: id };
   },
 
+  [OperationName.dropProject](entries) {
+    const { id, data } = onlyUpdate(entries, 'projects', ['dropped_at']);
+    if (typeof data.dropped_at !== 'string') throw new Malformed('A drop must set when the project was dropped.');
+    return { projectId: id, droppedAt: data.dropped_at };
+  },
+
+  [OperationName.reopenProject](entries) {
+    const { id, data } = onlyUpdate(entries, 'projects', ['dropped_at']);
+    if (data.dropped_at !== null) throw new Malformed('Reopening a project must clear when it was dropped.');
+    return { projectId: id };
+  },
+
   [OperationName.createTag](entries) {
     const { id, data } = onlyInsert(entries, 'tags', ['name', 'parent_id', 'position']);
     return { tagId: id, name: data.name, parentId: data.parent_id ?? null, position: data.position };

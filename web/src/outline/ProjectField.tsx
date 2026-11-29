@@ -52,13 +52,13 @@ export function ProjectField({
 
   // The current project stays listed, so typing its name finds it rather than reporting it missing.
   const existing = bestMatches(
-    projects.placed,
+    projects.open,
     query,
     (p) => p.project.name,
     (p) => pathText(p.path),
   );
   const name = normaliseName(query);
-  const taken = projects.placed.some((p) => p.project.name.toLowerCase() === name.toLowerCase());
+  const taken = projects.open.some((p) => p.project.name.toLowerCase() === name.toLowerCase());
   const projectOptions: ProjectOption[] = [
     ...existing.map((placed) => ({ kind: 'existing' as const, placed })),
     ...(nameProblem(name) || taken ? [] : [{ kind: 'new' as const, name }]),

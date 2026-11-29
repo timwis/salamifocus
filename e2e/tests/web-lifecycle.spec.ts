@@ -2,7 +2,7 @@ import { RepeatMode, successorId } from '@salamifocus/domain';
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
-import { run, signIn } from '../support/web.ts';
+import { run, sidebar, signIn } from '../support/web.ts';
 
 // Finishing and retiring work from the keyboard.
 
@@ -78,7 +78,7 @@ test('D drops a task with what is beneath it, and restores it from Everything', 
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press('d');
-  await expect(prompt(page)).toContainText(`“Hire a marquee ${run}” above it was dropped.`);
+  await expect(prompt(page)).toContainText(`“Hire a marquee ${run}”, which it is in, was dropped.`);
   await page.keyboard.press('Escape');
   await expect(rows.nth(1)).toBeFocused();
 
@@ -160,4 +160,49 @@ test('Delete removes a task at once, or asks first when there are tasks beneath 
   // Not even under Everything.
   await page.keyboard.press('v');
   await expect(rows).toHaveCount(1);
+});
+
+test('D drops a project from the sidebar or its heading, and Everything brings it back to restore', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const boat = `Restore a boat (${run})`;
+  const { projectId } = await phone.createProject(boat, { position: 'aE' });
+  const { taskId: hull } = await phone.createTask(projectId, `Patch the hull ${run}`, 'a0');
+  await openProject(page, projectId);
+  const rows = rowsOf(page, boat);
+  const heading = page.getByRole('heading', { level: 3, name: boat });
+  // Not by its exact name, which a badge becomes part of.
+  const item = sidebar(page).getByRole('treeitem', { name: boat });
+  await expect(rows).toHaveCount(1);
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(item).toBeFocused();
+  await page.keyboard.press('d');
+  await expect(item).toHaveCount(0);
+  await expect(heading).toHaveCount(0);
+  await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();
+  await expect.poll(async () => (await server.task(hull))?.unavailable).toEqual(['dropped']);
+
+  await page.keyboard.press('v');
+  await expect(item).toHaveAttribute('data-badge', 'Dropped');
+  await expect(heading).toContainText(boat);
+  await expect(rows.first()).toContainText('Dropped');
+
+  // Restored from the heading, and dropped there again.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Home');
+  await expect(heading).toBeFocused();
+  await page.keyboard.press('d');
+  await expect(rows.first()).not.toContainText('Dropped');
+  await expect.poll(async () => (await server.task(hull))?.unavailable).toEqual([]);
+  await page.keyboard.press('d');
+  await expect(rows.first()).toContainText('Dropped');
+
+  // Restoring a task inside it asks first, then brings the project back.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await expect(prompt(page)).toContainText(`“${boat}”, which it is in, was dropped.`);
+  await expect(prompt(page).getByRole('button', { name: 'Restore' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows.first()).not.toContainText('Dropped');
+  await expect(item).not.toHaveAttribute('data-badge', 'Dropped');
 });

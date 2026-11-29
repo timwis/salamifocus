@@ -1,4 +1,5 @@
 import { openCondition, presentCondition, type Unavailable } from './availability.ts';
+import { isOpenProject, type ProjectStatus } from './organisation.ts';
 
 // How much of the system a view shows. Projects, Tags, Flagged and Agendas let
 // the user choose; Flagged defaults to Available and the others to Remaining.
@@ -29,3 +30,6 @@ export function shownUnder(visibility: Visibility, unavailable: readonly Unavail
 
 /** SQL limiting tasks (aliased `t`) to work still to do, or under Everything to any not deleted. */
 export const visibilityCondition = (visibility: Visibility): string => (visibility === Visibility.everything ? presentCondition : openCondition);
+
+/** Whether a project or single-action list with this status is shown under a visibility. */
+export const projectShownUnder = (visibility: Visibility, status: ProjectStatus): boolean => visibility === Visibility.everything || isOpenProject(status);

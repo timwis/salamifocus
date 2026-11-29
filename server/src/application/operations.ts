@@ -1,7 +1,7 @@
 import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleProblem } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import type { Mutations, Row } from './mutations.ts';
-import { organisationOperations } from './organisation.ts';
+import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
 import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
@@ -144,7 +144,7 @@ export const createTask: OperationDefinition<CreateTaskArgs> = {
       throw new Rejection('invalid_position', 'Only tasks in a project have a position.');
     }
     if (await mutations.exists('task', taskId)) throw new Rejection('already_exists', 'Something with that id already exists.');
-    if (projectId !== null && !(await mutations.exists('project', projectId))) throw new Rejection('not_found', 'That project no longer exists.');
+    if (projectId !== null) await checkOpenProject(mutations, projectId);
     if (parentId !== null) await checkParent(mutations, projectId, parentId);
     await mutations.create('task', taskId, {
       title: normaliseTitle(title),
@@ -275,8 +275,8 @@ export interface ReopenTaskArgs {
 
 /**
  * Marks a completed or dropped task unfinished again, and with it any completed or dropped task it is beneath, since
- * a task cannot be done while one of its prerequisites is not, or inside something dropped. The tasks beneath it stay
- * as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
+ * a task cannot be done while one of its prerequisites is not, or inside something dropped; a dropped project it is in
+ * is restored too. The tasks beneath it stay as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
  * if nothing has been done to it since; otherwise both are kept (a client asks the user first).
  */
 export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
@@ -301,6 +301,8 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     }
     // Nothing left to reopen when another device has done it already.
     const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
+    const projectId = task.project_id as string | null;
+    if (projectId !== null) await mutations.update('project', projectId, { dropped_at: null });
     // Each next occurrence is compared with what its completion made before any is taken away, as the client does,
     // since taking one away changes what the tasks above it would have copied.
     const removed = [];
@@ -423,7 +425,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
     const next = position === undefined ? (task.position as string | null) : position;
     const badPosition = next === null ? 'A task in a project needs a position.' : positionProblem(next);
     if (badPosition) throw new Rejection('invalid_position', badPosition);
-    if (!(await mutations.exists('project', projectId))) throw new Rejection('not_found', 'That project no longer exists.');
+    await checkOpenProject(mutations, projectId);
     await moveWithChildren(mutations, task, projectId, next);
   },
 };

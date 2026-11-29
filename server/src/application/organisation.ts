@@ -22,6 +22,14 @@ async function checkFolderExists(mutations: Mutations, folderId: string | null |
   }
 }
 
+/** Checks that work can be put in a project: it exists and has not been dropped. */
+export async function checkOpenProject(mutations: Mutations, projectId: string): Promise<void> {
+  const project = await mutations.read('project', projectId);
+  if (!project) throw new Rejection('not_found', 'That project no longer exists.');
+  // Another device may have dropped it while this one was offline.
+  if (project.dropped_at !== null) throw new Rejection('project_dropped', 'That project has been dropped.');
+}
+
 async function checkNew(mutations: Mutations, entity: 'folder' | 'project', id: string): Promise<void> {
   if (await mutations.exists(entity, id)) throw new Rejection('already_exists', 'Something with that id already exists.');
 }
@@ -238,6 +246,37 @@ export const resumeProject: OperationDefinition<ProjectArgs> = {
   },
 };
 
+export interface DropProjectArgs {
+  projectId: string;
+  droppedAt: string;
+}
+
+/** Drops a project or single-action list: decided against. Its tasks count as dropped while it is. */
+export const dropProject: OperationDefinition<DropProjectArgs> = {
+  name: OperationName.dropProject,
+  parse(input, now) {
+    const a = args.record(input);
+    return { projectId: args.uuid(a, 'projectId'), droppedAt: args.timestamp(a, 'droppedAt', now) };
+  },
+  async apply(mutations, { projectId, droppedAt }) {
+    const project = await mutations.read('project', projectId);
+    if (!project) throw new Rejection('not_found', 'That project no longer exists.');
+    if (project.dropped_at !== null) return;
+    await mutations.update('project', projectId, { dropped_at: droppedAt });
+  },
+};
+
+/** Restores a dropped project or single-action list, with its tasks as they were. */
+export const reopenProject: OperationDefinition<ProjectArgs> = {
+  name: OperationName.reopenProject,
+  parse(input) {
+    return { projectId: args.uuid(args.record(input), 'projectId') };
+  },
+  async apply(mutations, { projectId }) {
+    await mutations.update('project', projectId, { dropped_at: null });
+  },
+};
+
 export const organisationOperations = [
   createFolder,
   renameFolder,
@@ -249,4 +288,6 @@ export const organisationOperations = [
   setProjectDue,
   pauseProject,
   resumeProject,
+  dropProject,
+  reopenProject,
 ];

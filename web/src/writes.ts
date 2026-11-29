@@ -169,16 +169,20 @@ export function reopenTask(
 ): Promise<{ changed: { taskId: string; title: string } } | { restores: string } | null> {
   const metadata = operationMetadata(OperationName.reopenTask);
   return db.writeTransaction(async (tx) => {
-    // The task, then each task above it, nearest first.
-    const chain: { id: string; title: string; parent_id: string | null; completed_at: string | null; dropped_at: string | null }[] = [];
+    // The task, then each task above it, nearest first, and the project they are in.
+    const chain: { id: string; title: string; parent_id: string | null; project_id: string | null; completed_at: string | null; dropped_at: string | null }[] = [];
     for (let id: string | null = taskId; id !== null && !chain.some((t) => t.id === id); ) {
-      const row: (typeof chain)[number] | null = await tx.getOptional('SELECT id, title, parent_id, completed_at, dropped_at FROM tasks WHERE id = ?', [id]);
+      const row: (typeof chain)[number] | null = await tx.getOptional('SELECT id, title, parent_id, project_id, completed_at, dropped_at FROM tasks WHERE id = ?', [id]);
       if (!row) break;
       chain.push(row);
       id = row.parent_id;
     }
-    const dropped = chain.slice(1).findLast((t) => t.dropped_at !== null);
-    if (dropped && !restoreAbove) return { restores: dropped.title };
+    const project = await tx.getOptional<{ id: string; name: string; dropped_at: string | null }>('SELECT id, name, dropped_at FROM projects WHERE id = ?', [
+      chain[0]?.project_id ?? null,
+    ]);
+    const droppedProject = project?.dropped_at ? project : null;
+    const outermost = droppedProject?.name ?? chain.slice(1).findLast((t) => t.dropped_at !== null)?.title;
+    if (outermost !== undefined && !restoreAbove) return { restores: outermost };
     const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     const removed: string[] = [];
     for (const { id, title } of reopened) {
@@ -186,6 +190,7 @@ export function reopenTask(
       if (successor.kind === 'changed' && !keepChanged) return { changed: { taskId: id, title } };
       if (successor.kind === 'untouched') removed.push(...successor.taskIds);
     }
+    if (droppedProject) await reopenProjectIn(tx, droppedProject.id);
     for (const { id } of reopened) await tx.execute('UPDATE tasks SET completed_at = NULL, dropped_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
     for (const id of removed) {
       await tx.execute('UPDATE task_tags SET _deleted = TRUE, _metadata = ? WHERE task_id = ?', [metadata, id]);
@@ -369,6 +374,20 @@ export function pauseProject(projectId: string) {
 
 export function resumeProject(projectId: string) {
   return write(OperationName.resumeProject, 'UPDATE projects SET status = ?, _metadata = ? WHERE id = ?', (m) => [ProjectStatus.active, m, projectId]);
+}
+
+/** Drops a project or single-action list, and with it, while it stays dropped, every task inside. */
+export function dropProject(projectId: string) {
+  return write(OperationName.dropProject, 'UPDATE projects SET dropped_at = ?, _metadata = ? WHERE id = ?', (m) => [new Date().toISOString(), m, projectId]);
+}
+
+/** Restores a dropped project or single-action list. */
+export function reopenProject(projectId: string) {
+  return db.writeTransaction((tx) => reopenProjectIn(tx, projectId));
+}
+
+async function reopenProjectIn(tx: Transaction, projectId: string) {
+  await tx.execute('UPDATE projects SET dropped_at = NULL, _metadata = ? WHERE id = ?', [operationMetadata(OperationName.reopenProject), projectId]);
 }
 
 export function createTag(tagId: string, name: string, parentId: string | null, position: string) {

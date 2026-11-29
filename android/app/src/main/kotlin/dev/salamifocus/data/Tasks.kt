@@ -46,6 +46,8 @@ val AppSchema = Schema(
             indexes = listOf(Index("parent", listOf(IndexedColumn.ascending("parent_id")))),
             options = synced,
         ),
+        // Only what the Inbox needs: a task in a dropped project counts as dropped.
+        Table(name = "projects", columns = listOf(Column.text("dropped_at")), options = synced),
         Table(
             name = "captures",
             columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("recording_type"), Column.text("captured_at")),
@@ -91,11 +93,12 @@ data class InboxTask(val id: String, val title: String, val waitingToUpload: Boo
 private fun waitingToUploadSql(idExpression: String) =
     "$idExpression IN (SELECT json_extract(data, '\$.id') FROM ps_crud WHERE json_extract(data, '\$.type') = 'tasks')"
 
-// The drop date in effect for a task (aliased t): its own, or that of a task it is beneath. This repeats
-// droppedAt in domain/src/availability.ts.
+// The drop date in effect for a task (aliased t): its own, that of a task it is beneath or its project's. This
+// repeats droppedAt in domain/src/availability.ts.
 private const val DROPPED_AT =
     "(WITH RECURSIVE up(id, parent_id, value) AS (SELECT t.id, t.parent_id, t.dropped_at " +
-        "UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id) SELECT min(value) FROM up)"
+        "UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id) SELECT min(value) FROM " +
+        "(SELECT value FROM up UNION ALL SELECT pr.dropped_at FROM projects pr WHERE pr.id = t.project_id) AS inherited)"
 
 class Tasks(private val db: PowerSyncDatabase) {
     /**

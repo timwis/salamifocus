@@ -1,6 +1,6 @@
-import { ProjectKind, ProjectStatus, type OrganisationNode } from '@salamifocus/domain';
+import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, pruneProjects, type OrganisationNode, type Visibility } from '@salamifocus/domain';
 import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
-import { createFolder, createProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, resumeProject } from '../writes.ts';
+import { createFolder, createProject, dropProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, reopenProject, resumeProject } from '../writes.ts';
 
 const newKinds: NewItemKind[] = [
   { kind: ProjectKind.project, key: 'N', button: 'Project', name: 'project' },
@@ -10,21 +10,40 @@ const newKinds: NewItemKind[] = [
 
 const isFolder = (node: OrganisationNode) => node.type === 'folder';
 const isPaused = (node: OrganisationNode) => node.type === 'project' && node.status === ProjectStatus.paused;
+const isDropped = (node: OrganisationNode) => node.type === 'project' && node.status === ProjectStatus.dropped;
+
+const badges: Partial<Record<ProjectStatus, string>> = { [ProjectStatus.paused]: 'Paused', [ProjectStatus.dropped]: 'Dropped' };
 
 const actions: SidebarAction<OrganisationNode>[] = [
   {
     key: 'P',
-    label: (node) => (node.type === 'folder' ? null : isPaused(node) ? 'Resume' : 'Pause'),
+    label: (node) => (node.type === 'folder' || !isOpenProject(node.status) ? null : isPaused(node) ? 'Resume' : 'Pause'),
     run: (node) => (isPaused(node) ? resumeProject(node.id) : pauseProject(node.id)),
+  },
+  {
+    key: 'D',
+    label: (node) => (node.type === 'folder' ? null : isDropped(node) ? 'Restore' : 'Drop'),
+    run: (node) => (isDropped(node) ? reopenProject(node.id) : dropProject(node.id)),
   },
 ];
 
 /** Folders, projects and single-action lists. Selecting a folder selects every project inside it. */
-export function Sidebar({ tree, selection, onSelect }: { tree: OrganisationNode[]; selection: string[]; onSelect: (ids: string[]) => void }) {
+export function Sidebar({
+  tree,
+  visibility,
+  selection,
+  onSelect,
+}: {
+  tree: OrganisationNode[];
+  /** Dropped projects are listed only under Everything. */
+  visibility: Visibility;
+  selection: string[];
+  onSelect: (ids: string[]) => void;
+}) {
   return (
     <TreeSidebar<OrganisationNode>
       label="Folders and projects"
-      tree={tree}
+      tree={pruneProjects(tree, (p) => projectShownUnder(visibility, p.status))}
       selection={selection}
       multiple
       onSelect={onSelect}
@@ -33,7 +52,7 @@ export function Sidebar({ tree, selection, onSelect }: { tree: OrganisationNode[
       createsInside={isFolder}
       newKinds={newKinds}
       actions={actions}
-      badgeOf={(node) => (isPaused(node) ? 'Paused' : null)}
+      badgeOf={(node) => (node.type === 'folder' ? null : (badges[node.status] ?? null))}
       hint="Press N for a new project, F for a folder, S for a single-action list."
       collapsedStorageKey="salamifocus.sidebar.collapsed"
       create={(kind, id, name, parentId, position) =>
