@@ -4,6 +4,7 @@ import android.content.pm.ShortcutManager
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -82,7 +83,12 @@ class CaptureShortcutTest {
             if (i % 2 == 0) compose.onNodeWithText("Save").performClick()
             else compose.onNodeWithTag("capture-field").performKeyInput { pressKey(Key.Enter) }
         }
-        waitFor("five saves") { compose.onAllNodesWithText("Saved on this phone", substring = true).fetchSemanticsNodes().size == 5 }
+        // One at a time, since a small screen only composes the rows in view.
+        for (text in texts) {
+            waitFor("\"$text\" to be saved") {
+                compose.scrollToRow("recent-captures", hasText(text) and hasText("Saved on this phone", substring = true))
+            }
+        }
         for (text in texts) assertEquals(1L, count("SELECT count(*) AS n FROM tasks WHERE title = ?", text))
     }
 
