@@ -2,4 +2,6 @@
     <string name="app_name">salamifocus</string>
     <string name="capture_shortcut_short">Capture</string>
     <string name="capture_shortcut_long">Capture to Inbox</string>
+    <string name="record_shortcut_short">Record</string>
+    <string name="record_shortcut_long">Record a voice capture</string>
 </resources>

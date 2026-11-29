@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { captureRequest, createHarness, owner, renameRequest, type Harness } from './harness.ts';
+import { OperationName } from '@salamifocus/domain';
+import { captureRequest, createHarness, owner, renameRequest, request, type Harness } from './harness.ts';
 
 let h: Harness;
 before(async () => {
@@ -50,6 +51,48 @@ describe('capturing text', () => {
 
     assert.equal(result.outcome, 'rejected');
     assert.equal((await h.application.task(first.taskId))?.title, 'Original');
+  });
+});
+
+function voiceCapture(overrides: Record<string, unknown> = {}) {
+  const taskId = crypto.randomUUID();
+  const args = {
+    taskId,
+    captureId: crypto.randomUUID(),
+    title: 'Voice capture, 13 Nov 2026, 08:30',
+    recordingType: 'audio/aac',
+    capturedAt: '2026-11-13T08:30:00.000Z',
+    ...overrides,
+  };
+  return { ...request(OperationName.captureVoice, args), taskId, captureId: args.captureId };
+}
+
+describe('capturing speech', () => {
+  it('puts a capture with a recording and no typed text in the Inbox under the placeholder title', async () => {
+    const capture = voiceCapture();
+
+    assert.equal((await h.application.execute(capture)).outcome, 'applied');
+
+    const inbox = await h.application.inbox();
+    assert.equal(inbox.find((entry) => entry.id === capture.taskId)?.title, 'Voice capture, 13 Nov 2026, 08:30');
+    assert.deepEqual((await h.application.task(capture.taskId))?.capture, {
+      id: capture.captureId,
+      text: null,
+      recordingType: 'audio/aac',
+      capturedAt: '2026-11-13T08:30:00.000Z',
+    });
+  });
+
+  it('refuses a blank title or an unknown kind of recording', async () => {
+    for (const [overrides, code] of [
+      [{ title: '  ' }, 'invalid_title'],
+      [{ recordingType: 'video/mp4' }, 'invalid_arguments'],
+    ] as const) {
+      const capture = voiceCapture(overrides);
+      assert.equal((await h.application.execute(capture)).outcome, 'rejected');
+      assert.equal((await h.application.operation(capture.opId))?.rejectionCode, code);
+      assert.equal(await h.application.task(capture.taskId), null);
+    }
   });
 });
 

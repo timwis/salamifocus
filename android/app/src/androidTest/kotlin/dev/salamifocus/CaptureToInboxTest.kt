@@ -1,5 +1,7 @@
 package dev.salamifocus
 
+import android.Manifest
+import android.os.Build
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
@@ -22,8 +24,10 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.salamifocus.data.Session
 import dev.salamifocus.data.UploadWorker
+import dev.salamifocus.recording.RecordingState
 import dev.salamifocus.ui.CaptureActivity
 import dev.salamifocus.ui.MainActivity
+import dev.salamifocus.ui.RecordActivity
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -141,6 +145,34 @@ class CaptureToInboxTest {
         val web = SimulatedWebClient.signIn(directServerUrl, password)
         assertEquals("applied", web.rename(localTaskId(captured), "Post the birthday card, renamed $run"))
         waitForTask("Post the birthday card, renamed $run")
+    }
+
+    @Test
+    fun aVoiceCaptureReachesTheServerAsAnInboxTask() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
+            grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        app.recordingState.value = RecordingState.Idle
+        scenario?.close()
+        ActivityScenario.launch(RecordActivity::class.java).use {
+            waitForText("Stop and save")
+            compose.onNodeWithText("Stop and save").performClick()
+            waitForText("Saved on this phone")
+        }
+        val captureId = (app.recordingState.value as RecordingState.Saved).captureId
+        val taskId = runBlocking {
+            app.database.get("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("All changes uploaded", substring = true)
+
+        // The rename only applies if the voice capture exists on the server.
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val renamed = "Ring the plumber $run"
+        assertEquals("applied", web.rename(taskId, renamed))
+        waitForTask(renamed)
     }
 
     @Test

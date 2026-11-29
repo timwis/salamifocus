@@ -3,6 +3,7 @@
 // apply the change exactly once and to attribute it in history.
 export const OperationName = {
   captureText: 'capture_text',
+  captureVoice: 'capture_voice',
   renameTask: 'rename_task',
   createTask: 'create_task',
   editTaskNote: 'edit_task_note',

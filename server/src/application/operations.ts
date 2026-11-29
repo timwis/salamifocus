@@ -43,6 +43,44 @@ export const captureText: OperationDefinition<CaptureTextArgs> = {
   },
 };
 
+export interface CaptureVoiceArgs {
+  taskId: string;
+  captureId: string;
+  /** The placeholder the client titled the task with, until the words are known. */
+  title: string;
+  recordingType: string;
+  capturedAt: string;
+}
+
+const recordingTypes = ['audio/aac'];
+
+/** Records that something was said. The recording itself is not part of the operation. */
+export const captureVoice: OperationDefinition<CaptureVoiceArgs> = {
+  name: OperationName.captureVoice,
+  parse(input, now) {
+    const a = args.record(input);
+    return {
+      taskId: args.uuid(a, 'taskId'),
+      captureId: args.uuid(a, 'captureId'),
+      title: args.text(a, 'title'),
+      recordingType: args.text(a, 'recordingType'),
+      capturedAt: args.timestamp(a, 'capturedAt', now),
+    };
+  },
+  async apply(mutations, { taskId, captureId, title, recordingType, capturedAt }) {
+    const problem = titleProblem(title);
+    if (problem) throw new Rejection('invalid_title', problem);
+    if (!recordingTypes.includes(recordingType)) {
+      throw new Rejection('invalid_arguments', `recordingType must be ${recordingTypes.join(' or ')}.`);
+    }
+    if ((await mutations.exists('task', taskId)) || (await mutations.exists('capture', captureId))) {
+      throw new Rejection('already_exists', 'Something with that id already exists.');
+    }
+    await mutations.create('task', taskId, { title: normaliseTitle(title), created_at: capturedAt });
+    await mutations.create('capture', captureId, { task_id: taskId, recording_type: recordingType, captured_at: capturedAt });
+  },
+};
+
 export interface RenameTaskArgs {
   taskId: string;
   title: string;
@@ -315,7 +353,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, renameTask, createTask, editTaskNote, completeTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, renameTask, createTask, editTaskNote, completeTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

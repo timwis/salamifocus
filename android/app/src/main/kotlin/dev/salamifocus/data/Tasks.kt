@@ -15,8 +15,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 // Rows carry their operation in _metadata, and updates send the values they
@@ -41,7 +43,7 @@ val AppSchema = Schema(
         ),
         Table(
             name = "captures",
-            columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("captured_at")),
+            columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("recording_type"), Column.text("captured_at")),
             options = synced,
         ),
         Table(
@@ -57,6 +59,7 @@ val AppSchema = Schema(
 /** Names of logical operations; these match domain/src/operations.ts. */
 object OperationName {
     const val CAPTURE_TEXT = "capture_text"
+    const val CAPTURE_VOICE = "capture_voice"
 }
 
 fun operationMetadata(op: String, opId: String = UUID.randomUUID().toString()): String =
@@ -67,6 +70,11 @@ fun operationMetadata(op: String, opId: String = UUID.randomUUID().toString()): 
 
 // Always three fraction digits, like JavaScript's toISOString(), so stored times sort as text.
 private val timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
+
+/** What a voice capture is called until its words are known: when it was made, on this phone's clock. */
+fun voiceCaptureTitle(capturedAt: Instant): String = "Voice capture, ${titleTime.format(capturedAt.atZone(ZoneId.systemDefault()))}"
 
 data class InboxTask(val id: String, val title: String, val waitingToUpload: Boolean)
 
@@ -97,6 +105,27 @@ class Tasks(private val db: PowerSyncDatabase) {
         }
         return taskId
     }
+
+    /**
+     * Gives the recording of a voice capture its Inbox task, unless it already
+     * has one. Returns the task's id once it is stored on this phone.
+     */
+    suspend fun captureVoice(captureId: String, recordingType: String, capturedAt: Instant): String =
+        db.writeTransaction { tx ->
+            tx.getOptional("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
+                ?: UUID.randomUUID().toString().also { taskId ->
+                    val now = timestamp.format(capturedAt)
+                    val metadata = operationMetadata(OperationName.CAPTURE_VOICE)
+                    tx.execute(
+                        "INSERT INTO tasks (id, title, created_at, _metadata) VALUES (?, ?, ?, ?)",
+                        listOf(taskId, voiceCaptureTitle(capturedAt), now, metadata),
+                    )
+                    tx.execute(
+                        "INSERT INTO captures (id, task_id, recording_type, captured_at, _metadata) VALUES (?, ?, ?, ?, ?)",
+                        listOf(captureId, taskId, recordingType, now, metadata),
+                    )
+                }
+        }
 
     /**
      * Unfinished tasks still lacking a project or a tag, newest first, so

@@ -11,4 +11,15 @@
             android:targetPackage="dev.salamifocus"
             android:targetClass="dev.salamifocus.ui.CaptureActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="capture_voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_record"
+        android:shortcutShortLabel="@string/record_shortcut_short"
+        android:shortcutLongLabel="@string/record_shortcut_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.salamifocus"
+            android:targetClass="dev.salamifocus.ui.RecordActivity" />
+    </shortcut>
 </shortcuts>

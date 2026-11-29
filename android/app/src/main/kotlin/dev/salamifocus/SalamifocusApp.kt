@@ -5,13 +5,16 @@ import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
 import dev.salamifocus.data.AppSchema
 import dev.salamifocus.data.Connector
+import dev.salamifocus.data.Recordings
 import dev.salamifocus.data.ServerApi
 import dev.salamifocus.data.SessionStore
 import dev.salamifocus.data.Tasks
 import dev.salamifocus.data.UploadWorker
+import dev.salamifocus.recording.RecordingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -23,6 +26,8 @@ class SalamifocusApp : Application() {
     lateinit var api: ServerApi
     lateinit var database: PowerSyncDatabase
     lateinit var tasks: Tasks
+    lateinit var recordings: Recordings
+    val recordingState = MutableStateFlow<RecordingState>(RecordingState.Idle)
 
     override fun onCreate() {
         super.onCreate()
@@ -34,6 +39,7 @@ class SalamifocusApp : Application() {
             dbFilename = "salamifocus.db",
         )
         tasks = Tasks(database)
+        recordings = Recordings(this)
 
         // Sync whenever there is a session. Signing out stops syncing but keeps
         // local data, including changes that have not uploaded yet.

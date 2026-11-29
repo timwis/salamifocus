@@ -33,6 +33,18 @@ export class SimulatedDevice {
     return { taskId };
   }
 
+  /** A capture whose words are in a recording, which stays on the phone. */
+  async captureVoice(title: string): Promise<{ taskId: string }> {
+    const taskId = crypto.randomUUID();
+    const metadata = operationMetadata(OperationName.captureVoice);
+    const capturedAt = new Date().toISOString();
+    await this.upload([
+      { op: 'PUT', table: 'tasks', id: taskId, data: { title, created_at: capturedAt }, metadata },
+      { op: 'PUT', table: 'captures', id: crypto.randomUUID(), data: { task_id: taskId, recording_type: 'audio/aac', captured_at: capturedAt }, metadata },
+    ]);
+    return { taskId };
+  }
+
   async rename(taskId: string, title: string): Promise<void> {
     await this.upload([
       { op: 'PATCH', table: 'tasks', id: taskId, data: { title }, metadata: operationMetadata(OperationName.renameTask) },

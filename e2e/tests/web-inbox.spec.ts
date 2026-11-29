@@ -37,6 +37,23 @@ test('a capture from the phone appears in the Inbox, and renaming it reaches the
   await expect(status(page)).toContainText('All changes uploaded');
 });
 
+test('a voice capture from the phone appears under its placeholder title and can be reworded', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  await signIn(page);
+
+  const placeholder = `Voice capture ${run}`;
+  const { taskId } = await phone.captureVoice(placeholder);
+  const renamed = `Ring the plumber ${run}`;
+  await rename(page, placeholder, renamed);
+
+  await expect(inbox(page).getByRole('button', { name: renamed, exact: true })).toBeVisible();
+  await expect.poll(async () => (await server.task(taskId))?.title).toBe(renamed);
+  // It has no typed words to look back at.
+  await inbox(page).getByRole('button', { name: renamed, exact: true }).click();
+  await expect(page.getByLabel('Title')).toHaveValue(renamed);
+  await expect(page.getByText('Captured as')).toHaveCount(0);
+});
+
 test('edits made offline survive a reload and converge with the phone on reconnection', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
   await signIn(page);

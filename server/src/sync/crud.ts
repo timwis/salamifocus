@@ -108,6 +108,16 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { taskId: task.id, captureId: capture.id, text: data.text, capturedAt: data.captured_at };
   },
 
+  [OperationName.captureVoice](entries) {
+    if (entries.length !== 2) throw new Malformed('A capture writes exactly one task and one capture.');
+    const task = single(entries, 'PUT', 'tasks');
+    const capture = single(entries, 'PUT', 'captures');
+    const taskData = onlyColumns(task, ['title', 'created_at']);
+    const data = onlyColumns(capture, ['task_id', 'recording_type', 'captured_at']);
+    if (data.task_id !== task.id) throw new Malformed('The capture does not belong to the task it created.');
+    return { taskId: task.id, captureId: capture.id, title: taskData.title, recordingType: data.recording_type, capturedAt: data.captured_at };
+  },
+
   [OperationName.renameTask](entries) {
     if (entries.length !== 1) throw new Malformed('A rename changes exactly one task.');
     const task = single(entries, 'PATCH', 'tasks');

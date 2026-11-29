@@ -1,0 +1,172 @@
+package dev.salamifocus
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.pm.ShortcutManager
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.os.Build
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToLog
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.powersync.db.getString
+import com.powersync.db.getStringOptional
+import dev.salamifocus.recording.RecordingService
+import dev.salamifocus.recording.RecordingState
+import dev.salamifocus.ui.RecordActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Speaking a capture from the home-screen shortcut, with the real recorder, signed out. */
+@RunWith(AndroidJUnit4::class)
+class VoiceCaptureTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app get() = ApplicationProvider.getApplicationContext<SalamifocusApp>()
+    private val notifications get() = app.getSystemService(NotificationManager::class.java)
+    private var scenario: ActivityScenario<RecordActivity>? = null
+
+    @Before
+    fun start() {
+        app.sessions.clear()
+        allowRecording()
+        app.recordingState.value = RecordingState.Idle
+        notifications.cancelAll()
+    }
+
+    @After
+    fun stop() {
+        scenario?.close()
+        RecordingService.stop(app)
+        waitFor("the recorder to finish") {
+            app.recordingState.value.let { it !is RecordingState.Recording && it != RecordingState.Saving }
+        }
+    }
+
+    @Test
+    fun theShortcutRecordsAtOnceAndStoppingSavesAPlayableRecordingToTheInbox() {
+        openShortcut()
+        val recording = waitForRecording()
+        // The Inbox entry is there while it is still being spoken.
+        waitFor("the Inbox entry") { capturedTitle(recording.captureId) != null }
+        Thread.sleep(1_500)
+
+        compose.onNodeWithText("Stop and save").performClick()
+        waitForText("Saved on this phone")
+
+        assertTrue(capturedTitle(recording.captureId)!!.startsWith("Voice capture, "))
+        val (text, type) = capture(recording.captureId)
+        assertNull(text)
+        assertEquals("audio/aac", type)
+        val audio = app.recordings.file(recording.captureId)
+        assertTrue("$audio is kept in the app's files, not its cache", audio.path.startsWith(app.filesDir.path))
+        assertTrue("At least a second of audio", secondsOfAudio(audio) > 1.0)
+    }
+
+    @Test
+    fun recordingCarriesOnWithTheScreenClosedAndStopsFromTheNotification() {
+        openShortcut()
+        val recording = waitForRecording()
+        scenario!!.close()
+
+        val audio = app.recordings.file(recording.captureId)
+        val sizeWhenClosed = audio.length()
+        Thread.sleep(2_000)
+        assertTrue("Still recording", audio.length() > sizeWhenClosed)
+
+        val ongoing = notifications.activeNotifications.single { it.id == RecordingService.ONGOING }.notification
+        ongoing.actions.single { it.title == "Stop and save" }.actionIntent.send()
+
+        waitFor("the recording to be saved") { app.recordingState.value == RecordingState.Saved(recording.captureId) }
+        waitFor("the notification that it was saved") { notifications.activeNotifications.any { it.id == RecordingService.RESULT } }
+        assertTrue(secondsOfAudio(audio) > 1.5)
+    }
+
+    @Test
+    fun openingTheShortcutAgainShowsTheRecordingInProgress() {
+        openShortcut()
+        val first = waitForRecording()
+        scenario!!.close()
+
+        openShortcut()
+
+        waitForText("Stop and save")
+        assertEquals(first, app.recordingState.value)
+    }
+
+    private fun openShortcut() {
+        val shortcut = app.getSystemService(ShortcutManager::class.java).manifestShortcuts.single { it.id == "capture_voice" }
+        scenario = ActivityScenario.launch(shortcut.intent!!)
+    }
+
+    private fun waitForRecording(): RecordingState.Recording {
+        waitForText("Stop and save")
+        return app.recordingState.value as RecordingState.Recording
+    }
+
+    private fun allowRecording() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun capturedTitle(captureId: String): String? = runBlocking {
+        app.database.getOptional(
+            "SELECT t.title FROM captures c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?",
+            listOf(captureId),
+        ) { it.getString("title") }
+    }
+
+    private fun capture(captureId: String): Pair<String?, String> = runBlocking {
+        app.database.get("SELECT text, recording_type FROM captures WHERE id = ?", listOf(captureId)) {
+            it.getStringOptional("text") to it.getString("recording_type")
+        }
+    }
+
+    /** Counts the audio frames, since an ADTS file does not say how long it is. */
+    private fun secondsOfAudio(file: File): Double {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.path)
+            val rate = extractor.getTrackFormat(0).getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            extractor.selectTrack(0)
+            var frames = 0
+            while (extractor.sampleTime >= 0) {
+                frames++
+                if (!extractor.advance()) break
+            }
+            return frames * 1024.0 / rate
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun waitForText(text: String) =
+        waitFor("\"$text\"") { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        try {
+            compose.waitUntil(timeoutMillis = 15_000, condition = condition)
+        } catch (e: ComposeTimeoutException) {
+            runCatching { compose.onRoot(useUnmergedTree = true).printToLog("VoiceCaptureTest") }
+            throw AssertionError("Gave up waiting for $what; the recorder is ${app.recordingState.value}", e)
+        }
+    }
+}

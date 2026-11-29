@@ -59,6 +59,23 @@ describe('uploading a client transaction', () => {
     assert.deepEqual(entry?.actor, { type: 'user', id: 'owner' });
   });
 
+  it('applies a voice capture, whose capture row holds a recording type instead of text', async () => {
+    const taskId = crypto.randomUUID();
+    const captureId = crypto.randomUUID();
+    const metadata = operationMetadata(OperationName.captureVoice);
+    const capturedAt = '2026-11-13T07:45:12.345Z';
+
+    const [result] = await upload([
+      { op: 'PUT', table: 'tasks', id: taskId, data: { title: 'Voice capture, 13 Nov 2026, 07:45', created_at: capturedAt }, metadata },
+      { op: 'PUT', table: 'captures', id: captureId, data: { task_id: taskId, recording_type: 'audio/aac', captured_at: capturedAt }, metadata },
+    ]);
+
+    assert.equal(result?.outcome, 'applied');
+    const task = await h.application.task(taskId);
+    assert.equal(task?.title, 'Voice capture, 13 Nov 2026, 07:45');
+    assert.deepEqual(task?.capture, { id: captureId, text: null, recordingType: 'audio/aac', capturedAt });
+  });
+
   it('applies a rename', async () => {
     const capture = captureTransaction('Pay council tax');
     await upload(capture.entries);

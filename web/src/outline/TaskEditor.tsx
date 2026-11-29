@@ -55,9 +55,10 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
   const [problem, setProblem] = useState<string | null>(null);
   const projects = useProjects();
   const folders = useFolders();
-  const { data: captures } = useQuery<{ text: string }>('SELECT text FROM captures WHERE task_id = ?', [task.id]);
+  const { data: captures } = useQuery<{ text: string | null }>('SELECT text FROM captures WHERE task_id = ?', [task.id]);
   // Once the task has been reworded, the words it was captured with are still there to look back at.
-  const captured = captures[0]?.text;
+  // A voice capture has none.
+  const captured = captures[0]?.text ?? undefined;
   const reworded = captured !== undefined && titleFromCapture(captured) !== normaliseTitle(title);
   const container = useRef<HTMLDivElement>(null);
   const fields = {

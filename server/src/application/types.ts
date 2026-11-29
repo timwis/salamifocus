@@ -52,7 +52,8 @@ export interface TaskView {
   repeat: { mode: RepeatMode; timeZone: string; day: number | null } | null;
   /** In sidebar order, each with its full path. */
   tags: TagView[];
-  capture: { id: string; text: string; capturedAt: string } | null;
+  /** What was typed, or for a voice capture the type of its recording. */
+  capture: { id: string; text: string | null; recordingType: string | null; capturedAt: string } | null;
 }
 
 export interface TagView {
