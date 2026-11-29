@@ -232,7 +232,8 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     // A letter is typed unshifted; other keys, such as Delete, go by name.
     const pressed = (k: string) => (k.length === 1 ? k.toLowerCase() : k) === key;
     const action = !ctrlKey && !metaKey && !altKey ? actions.find((a) => [a.key, ...(a.aliases ?? [])].some(pressed) && a.label(focused.node) !== null) : undefined;
-    if (action) return handled(), void act(focused.node.id, action.run(focused.node));
+    // A held key must not, say, delete one item after another.
+    if (action) return handled(), void (event.repeat || act(focused.node.id, action.run(focused.node)));
 
     if (altKey) {
       if (key === 'ArrowUp') return handled(), reorder(focused, -1);

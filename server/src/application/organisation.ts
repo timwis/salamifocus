@@ -325,7 +325,7 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
   async apply(mutations, { projectId, droppedAt }) {
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
-    if (project.completed_at !== null || project.dropped_at !== null) return;
+    if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
     await mutations.update('project', projectId, { dropped_at: droppedAt });
   },
 };

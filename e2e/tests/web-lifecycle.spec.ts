@@ -138,11 +138,15 @@ test('Delete removes a task at once, or asks first when there are tasks beneath 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(2)).toContainText(`Buy a ladder ${run}`);
-  await page.keyboard.press('Delete');
+  await page.keyboard.down('Delete');
   await expect(rows).toHaveCount(3);
   await expect(prompt(page)).toHaveCount(0);
   await expect(rows.nth(2)).toBeFocused();
+  // Holding the key down deletes no more.
+  await page.keyboard.down('Delete');
+  await page.keyboard.up('Delete');
   await expect.poll(async () => server.task(ladder)).toBeNull();
+  await expect(rows).toHaveCount(3);
 
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');

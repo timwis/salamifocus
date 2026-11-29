@@ -325,6 +325,8 @@ export function Outline({
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // A held key must not drop or delete one task after another.
+    if (event.repeat && ['d', 'Delete', 'Backspace'].includes(event.key)) return event.preventDefault();
     switch (event.key) {
       case 'ArrowDown':
         return handled(), focusRow(current.index + 1);
