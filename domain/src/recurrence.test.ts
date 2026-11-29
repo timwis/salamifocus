@@ -117,7 +117,7 @@ test('a successor copies the task and, unfinished, the tasks beneath it, with th
   );
   assert.deepEqual(await planSuccessor(filters, [fit, buy], '2026-11-15T09:00:00.000Z', 'a0V'), plan);
 
-  const current = plan.map(({ tags, createdAt, ...t }): CurrentTask => ({ ...t, completedAt: null, droppedAt: null, flagged: 0, tagIds: tags.map((l) => l.tagId) }));
+  const current = plan.map(({ tags, createdAt, ...t }): CurrentTask => ({ ...t, completedAt: null, droppedAt: null, deletedAt: null, flagged: 0, tagIds: tags.map((l) => l.tagId) }));
   assert.equal(successorUntouched(plan, current), true);
   assert.equal(successorUntouched(plan, current.map((t, i) => (i === 0 ? { ...t, position: 'a5' } : t))), true);
   assert.equal(successorUntouched(plan, current.map((t, i) => (i === 0 ? { ...t, title: 'Change the filters' } : t))), false);

@@ -5,7 +5,7 @@ import { deferredUntilColumn, droppedAtColumn, dueByColumn, projectStatusColumn,
  * which `unavailability` needs. The server's queries count them the same way, in server/src/application/index.ts.
  */
 const unfinishedChildrenColumn =
-  '(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL) AS "unfinishedChildren"';
+  '(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL AND c.deleted_at IS NULL) AS "unfinishedChildren"';
 
 /** What a task row (aliased `t`) needs to show its availability and dates. */
 export interface TaskState {

@@ -216,7 +216,7 @@ export interface OccurrenceTask {
   tagIds: readonly string[];
 }
 
-/** A task beneath one that repeats. One left behind (dropped) is not copied, nor is anything beneath it. */
+/** A task beneath one that repeats. One left behind (dropped or deleted) is not copied, nor is anything beneath it. */
 export type BeneathTask = OccurrenceTask & { leftBehind?: boolean };
 
 /** A row a completion creates, with the ids of its links to its tags. */
@@ -230,7 +230,7 @@ export interface PlannedTask extends Omit<OccurrenceTask, 'tagIds'> {
  * parent, with its title, note, project, tags and rule but not its flag, then an unfinished copy of each task
  * beneath it, to any depth, moved on by as many days as the occurrence. Parents come before their children.
  * A repeating task beneath it is copied once, as its latest occurrence: the earlier ones have been done. If that
- * one was dropped, the repeat has ended and nothing is copied.
+ * one was dropped or deleted, the repeat has ended and nothing is copied.
  */
 export async function planSuccessor(
   task: OccurrenceTask & { repeatMode: RepeatMode; repeatTimeZone: string },
@@ -287,6 +287,7 @@ export async function planSuccessor(
 export interface CurrentTask extends OccurrenceTask {
   completedAt: string | null;
   droppedAt: string | null;
+  deletedAt: string | null;
   /** True or 1 when flagged, as Postgres and SQLite store it. */
   flagged: boolean | number | null;
 }
@@ -307,6 +308,7 @@ export function successorUntouched(plan: readonly PlannedTask[], current: readon
       task !== undefined &&
       task.completedAt === null &&
       task.droppedAt === null &&
+      task.deletedAt === null &&
       !task.flagged &&
       task.title === planned.title &&
       (task.note ?? '') === (planned.note ?? '') &&

@@ -1,4 +1,4 @@
-import { completeTask, dropTask, reopenTask, type Agreed } from './writes.ts';
+import { completeTask, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -55,5 +55,15 @@ export async function reopen(task: { id: string }, agreed: Agreed = {}): Promise
         ? 'Its next occurrence has been changed since, so it will stay. Reopen this one as well?'
         : `This reopens “${changed.title}” too, whose next occurrence has been changed since, so it will stay. Reopen them as well?`,
     choices: [{ label: 'Reopen and keep both', run: () => reopen(task, { ...agreed, keepChanged: true }) }],
+  };
+}
+
+/** Deletes a task, first asking when there is anything beneath it, which is deleted with it. */
+export async function remove(task: { id: string; title: string }, confirmed = false): Promise<Question | null> {
+  const beneath = await deleteTask(task.id, confirmed);
+  if (beneath === null) return null;
+  return {
+    message: `Delete “${task.title}” and ${count(beneath, 'task')} beneath it?`,
+    choices: [{ label: 'Delete all', run: () => remove(task, true) }],
   };
 }

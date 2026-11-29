@@ -121,3 +121,43 @@ test('dropping a repeating task asks whether to skip this occurrence or drop it 
   await expect.poll(async () => (await server.task(gutters))?.droppedAt).not.toBeNull();
   expect(await server.task(await successorId(gutters))).toBeNull();
 });
+
+test('Delete removes a task at once, or asks first when there are tasks beneath it', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const loft = `Clear the loft (${run})`;
+  const { projectId } = await phone.createProject(loft, { position: 'aD' });
+  const { taskId: boxes } = await phone.createTask(projectId, `Sort the boxes ${run}`, 'a0');
+  const { taskId: photos } = await phone.createTask(projectId, `Scan the photos ${run}`, 'a0', boxes);
+  const { taskId: ladder } = await phone.createTask(projectId, `Buy a ladder ${run}`, 'a1');
+  await phone.createTask(projectId, `Fit a light ${run}`, 'a2');
+  await openProject(page, projectId);
+  const rows = rowsOf(page, loft);
+  await expect(rows).toHaveCount(4);
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toContainText(`Buy a ladder ${run}`);
+  await page.keyboard.press('Delete');
+  await expect(rows).toHaveCount(3);
+  await expect(prompt(page)).toHaveCount(0);
+  await expect(rows.nth(2)).toBeFocused();
+  await expect.poll(async () => server.task(ladder)).toBeNull();
+
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Backspace');
+  await expect(prompt(page)).toContainText(`Delete “Sort the boxes ${run}” and 1 task beneath it?`);
+  await expect(prompt(page).getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await expect(prompt(page).getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeFocused();
+  await expect.poll(async () => server.task(photos)).toBeNull();
+  // Not even under Everything.
+  await page.keyboard.press('v');
+  await expect(rows).toHaveCount(1);
+});

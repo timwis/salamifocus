@@ -1,0 +1,143 @@
+{
+  "scenario": "Deleted",
+  "description": "Deleting is a soft delete: the records stay, recoverable from history, and every view leaves them out.",
+  "examples": [
+    {
+      "name": "A deleted task, and what was deleted with it, appears in no view, not even Everything, and blocks nothing",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "loft",
+            "name": "Clear the loft",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tags": [
+          {
+            "id": "weekend",
+            "name": "Weekend",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "boxes",
+            "title": "Sort the boxes",
+            "project_id": "loft",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": null
+          },
+          {
+            "id": "photos",
+            "title": "Scan the photos",
+            "project_id": "loft",
+            "parent_id": "boxes",
+            "position": "a0",
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null,
+            "deleted_at": "2026-11-15T09:00:00.000Z",
+            "flagged": true,
+            "due_at": "2026-11-16T17:00:00.000Z"
+          },
+          {
+            "id": "negatives",
+            "title": "Find the negatives",
+            "project_id": "loft",
+            "parent_id": "photos",
+            "position": "a0",
+            "created_at": "2026-11-10T12:00:00.000Z",
+            "completed_at": null,
+            "deleted_at": "2026-11-15T09:00:00.000Z"
+          },
+          {
+            "id": "ladder",
+            "title": "Buy a ladder",
+            "project_id": "loft",
+            "parent_id": null,
+            "position": "a1",
+            "created_at": "2026-11-10T13:00:00.000Z",
+            "completed_at": "2026-11-12T09:00:00.000Z",
+            "deleted_at": "2026-11-15T09:00:00.000Z"
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "boxes-weekend",
+            "task_id": "boxes",
+            "tag_id": "weekend"
+          },
+          {
+            "id": "photos-weekend",
+            "task_id": "photos",
+            "tag_id": "weekend"
+          },
+          {
+            "id": "ladder-weekend",
+            "task_id": "ladder",
+            "tag_id": "weekend"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "boxes": []
+        },
+        "perspectives": [
+          {
+            "perspective": "projects",
+            "selection": [
+              "loft"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "loft",
+                "tasks": [
+                  {
+                    "id": "boxes",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "weekend"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "weekend",
+                "tasks": [
+                  {
+                    "id": "boxes",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "flagged",
+            "selection": [],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "flagged",
+                "tasks": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

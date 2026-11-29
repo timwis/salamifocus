@@ -185,6 +185,19 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { taskId: id, droppedAt: data.dropped_at };
   },
 
+  [OperationName.deleteTask](entries) {
+    // The deleted task comes first; then the client's own copy of deleting what is beneath it.
+    const [deletion] = entries;
+    const { id, data } = onlyUpdate(deletion ? [deletion] : [], 'tasks', ['deleted_at']);
+    if (typeof data.deleted_at !== 'string') throw new Malformed('A deletion must set when the task was deleted.');
+    for (const entry of entries) {
+      if (entry.op !== 'PATCH' || entry.table !== 'tasks' || typeof onlyColumns(entry, ['deleted_at']).deleted_at !== 'string') {
+        throw new Malformed('Deleting a task only deletes it and the tasks beneath it.');
+      }
+    }
+    return { taskId: id, deletedAt: data.deleted_at };
+  },
+
   [OperationName.reopenTask](entries) {
     // The nearest task with something to clear comes first; then the client's own copy of reopening the tasks above
     // it, and of taking away untouched next occurrences, which the server works out for itself.

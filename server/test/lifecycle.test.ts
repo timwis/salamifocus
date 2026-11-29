@@ -227,3 +227,60 @@ describe('dropping a repeating task', () => {
     assert.deepEqual(await titles(id), ['Do the monthly review', 'Check the budget']);
   });
 });
+
+const remove = (taskId: string) => perform(OperationName.deleteTask, { taskId, deletedAt: at });
+
+describe('deleting a task', () => {
+  it('hides it and everything beneath it from every view, keeping each deletion in history', async () => {
+    const id = await project('Spare room');
+    const clear = await addTask(id, 'Clear the spare room');
+    const boxes = await addTask(id, 'Sort the boxes', clear);
+    const photos = await addTask(id, 'Scan the photos', boxes);
+    await perform(OperationName.completeTask, { taskId: photos, completedAt: at });
+    await addTask(id, 'Paint the door', null, 'a1');
+
+    assert.equal(await remove(clear), 'applied');
+
+    assert.deepEqual(await titles(id, 'everything'), ['Paint the door']);
+    for (const taskId of [clear, boxes, photos]) {
+      assert.equal(await h.application.task(taskId), null);
+      const last = (await h.application.history(taskId)).at(-1);
+      assert.deepEqual([last?.operation, last?.actor.id, last?.changes[0]?.after], ['delete_task', 'owner', { deleted_at: at }]);
+    }
+    assert.equal(await remove(clear), 'applied');
+    assert.equal(await remove(crypto.randomUUID()), 'not_found');
+    // Nothing done to it afterwards brings it back or puts new work beneath it.
+    assert.equal(await reopen(photos), 'applied');
+    assert.equal(await h.application.task(photos), null);
+    const child = { taskId: crypto.randomUUID(), projectId: id, parentId: clear, title: 'Buy tape', position: 'a0', createdAt: at };
+    assert.equal(await perform(OperationName.createTask, child), 'not_found');
+    assert.equal(await perform(OperationName.moveTask, { taskId: clear, projectId: null }), 'not_found');
+  });
+
+  it('takes it out of the Inbox, and stops it blocking its parent', async () => {
+    const id = await project('Bathroom');
+    const tile = await addTask(id, 'Tile the bathroom');
+    const grout = await addTask(id, 'Buy grout', tile);
+    const loose = crypto.randomUUID();
+    await perform(OperationName.createTask, { taskId: loose, projectId: null, title: 'A stray thought', position: null, createdAt: at });
+
+    await remove(grout);
+    await remove(loose);
+
+    assert.deepEqual((await state(tile))?.unavailable, []);
+    assert.equal((await h.application.inbox()).some((entry) => entry.id === loose), false);
+  });
+
+  it('ends a repeat, and is not asked about when the occurrence before it is reopened', async () => {
+    const id = await project('Chores');
+    const dust = await addTask(id, 'Dust the shelves');
+    await repeating(dust);
+    await perform(OperationName.completeTask, { taskId: dust, completedAt: at });
+    await remove(await successorId(dust));
+
+    await reopen(dust);
+    await perform(OperationName.completeTask, { taskId: dust, completedAt: at });
+
+    assert.deepEqual(await titles(id), []);
+  });
+});

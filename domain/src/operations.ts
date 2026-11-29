@@ -11,6 +11,7 @@ export const OperationName = {
   reopenTask: 'reopen_task',
   dropTask: 'drop_task',
   skipTask: 'skip_task',
+  deleteTask: 'delete_task',
   deferTask: 'defer_task',
   setTaskDue: 'set_task_due',
   flagTask: 'flag_task',

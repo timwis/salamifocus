@@ -312,6 +312,17 @@ describe('uploading a client transaction', () => {
     assert.notEqual(await h.application.task(next), null);
   });
 
+  it('deletes a task, refusing a deletion that changes anything else', async () => {
+    const { taskId, entries } = captureTransaction('buy a second ladder');
+    await upload(entries);
+    const patch = (data: Record<string, unknown>) => ({ op: 'PATCH', table: 'tasks', id: taskId, data, metadata: operationMetadata(OperationName.deleteTask) });
+
+    const [refused] = await upload([patch({ deleted_at: '2026-11-14T15:30:00.000Z', title: 'x' })]);
+    assert.equal(refused?.code, 'malformed_operation');
+    assert.deepEqual((await upload([patch({ deleted_at: '2026-11-14T15:30:00.000Z' })])).map((r) => r.outcome), ['applied']);
+    assert.equal(await h.application.task(taskId), null);
+  });
+
   it('reopens a task with the completed tasks it is beneath, the client sending its own copy of reopening them', async () => {
     const projectId = crypto.randomUUID();
     const [parent, child] = [crypto.randomUUID(), crypto.randomUUID()];

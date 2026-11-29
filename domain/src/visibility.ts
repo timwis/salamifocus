@@ -1,4 +1,4 @@
-import { openCondition, type Unavailable } from './availability.ts';
+import { openCondition, presentCondition, type Unavailable } from './availability.ts';
 
 // How much of the system a view shows. Projects, Tags, Flagged and Agendas let
 // the user choose; Flagged defaults to Available and the others to Remaining.
@@ -27,5 +27,5 @@ export function shownUnder(visibility: Visibility, unavailable: readonly Unavail
   return true;
 }
 
-/** SQL limiting tasks (aliased `t`) to work still to do, except under Everything, which shows the rest too. */
-export const visibilityCondition = (visibility: Visibility): string => (visibility === Visibility.everything ? 'TRUE' : openCondition);
+/** SQL limiting tasks (aliased `t`) to work still to do, or under Everything to any not deleted. */
+export const visibilityCondition = (visibility: Visibility): string => (visibility === Visibility.everything ? presentCondition : openCondition);

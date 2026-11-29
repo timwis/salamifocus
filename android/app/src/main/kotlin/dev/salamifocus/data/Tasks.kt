@@ -41,6 +41,7 @@ val AppSchema = Schema(
                 Column.text("parent_id"),
                 Column.text("completed_at"),
                 Column.text("dropped_at"),
+                Column.text("deleted_at"),
             ),
             indexes = listOf(Index("parent", listOf(IndexedColumn.ascending("parent_id")))),
             options = synced,
@@ -141,14 +142,14 @@ class Tasks(private val db: PowerSyncDatabase) {
         }
 
     /**
-     * Unfinished tasks, not dropped, still lacking a project or a tag, newest first, so
+     * Unfinished tasks, not dropped or deleted, still lacking a project or a tag, newest first, so
      * fresh captures and their upload state are in view. This repeats the
      * Inbox rule in domain/src/inbox.ts.
      */
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
             "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id FROM tasks t " +
-                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
+                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
                 "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
                 "ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->

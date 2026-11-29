@@ -2,8 +2,8 @@ import { openCondition } from './availability.ts';
 
 // Inbox is a view, not a place: an unfinished task is in it while it lacks a
 // project (a single-action list counts) or lacks a tag, however it was
-// created. Assigning only one leaves it there. Completed and dropped tasks
-// never count as Inbox work, whatever they lack.
+// created. Assigning only one leaves it there. Completed, dropped and deleted
+// tasks never count as Inbox work, whatever they lack.
 
 /**
  * The Inbox rule as a condition over `tasks` aliased `t`, in SQL that both

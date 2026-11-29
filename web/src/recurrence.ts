@@ -17,9 +17,10 @@ interface TaskRow {
   repeat_time_zone: string | null;
   repeat_day: number | null;
   dropped_at: string | null;
+  deleted_at: string | null;
 }
 
-const columns = 'id, title, note, project_id, parent_id, position, defer_until, due_at, repeat_mode, repeat_time_zone, repeat_day, dropped_at';
+const columns = 'id, title, note, project_id, parent_id, position, defer_until, due_at, repeat_mode, repeat_time_zone, repeat_day, dropped_at, deleted_at';
 
 async function occurrenceOf(tx: Transaction, row: TaskRow): Promise<OccurrenceTask> {
   const tags = await tx.getAll<{ tag_id: string }>('SELECT tag_id FROM task_tags WHERE task_id = ?', [row.id]);
@@ -60,7 +61,7 @@ async function successorPlan(tx: Transaction, taskId: string, completedAt: strin
     );
     position = positionBetween(task.position, next);
   }
-  const leftBehind = async (row: TaskRow): Promise<BeneathTask> => ({ ...(await occurrenceOf(tx, row)), leftBehind: row.dropped_at !== null });
+  const leftBehind = async (row: TaskRow): Promise<BeneathTask> => ({ ...(await occurrenceOf(tx, row)), leftBehind: row.dropped_at !== null || row.deleted_at !== null });
   const children = task.project_id === null ? [] : await Promise.all((await beneath(tx, taskId)).map(leftBehind));
   return planSuccessor({ ...occurrence, repeatMode: task.repeat_mode, repeatTimeZone: task.repeat_time_zone }, children, completedAt, position);
 }
@@ -111,14 +112,14 @@ export async function reopenedSuccessor(
     [id],
   );
   const plan = finishedAt ? await successorPlan(tx, taskId, finishedAt) : null;
-  if (!successor || !plan) return { kind: 'none' };
+  if (!successor || successor.deleted_at || !plan) return { kind: 'none' };
   const below = await tx.getAll<TaskRow & { completed_at: string | null; flagged: number | null }>(
     `WITH RECURSIVE beneath(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id)
      SELECT ${columns}, completed_at, flagged FROM tasks WHERE id IN (SELECT id FROM beneath)`,
     [id],
   );
   const tree = [successor, ...below];
-  const current = await Promise.all(tree.map(async (row) => ({ ...(await occurrenceOf(tx, row)), completedAt: row.completed_at, droppedAt: row.dropped_at, flagged: row.flagged })));
+  const current = await Promise.all(tree.map(async (row) => ({ ...(await occurrenceOf(tx, row)), completedAt: row.completed_at, droppedAt: row.dropped_at, deletedAt: row.deleted_at, flagged: row.flagged })));
   if (!successorUntouched(plan, current)) return { kind: 'changed' };
   return { kind: 'untouched', taskIds: tree.map((t) => t.id) };
 }

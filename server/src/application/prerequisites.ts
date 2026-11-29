@@ -8,7 +8,7 @@ import { Rejection } from './rejection.ts';
 /** Checks that a task in `projectId` can go beneath `parentId`: the parent exists, is unfinished and is in the same project. */
 export async function checkParent(mutations: Mutations, projectId: string | null, parentId: string): Promise<void> {
   const parent = await mutations.read('task', parentId);
-  if (!parent) throw new Rejection('not_found', 'That task no longer exists.');
+  if (!parent || parent.deleted_at !== null) throw new Rejection('not_found', 'That task no longer exists.');
   // Another device may have completed it while this one was offline.
   if (parent.completed_at !== null) throw new Rejection('parent_completed', 'That task has already been completed.');
   if (parent.dropped_at !== null) throw new Rejection('parent_dropped', 'That task has been dropped.');

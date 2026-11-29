@@ -61,10 +61,10 @@ export interface Inside {
 /** The unfinished tasks beneath a task, as the server works them out. */
 const openBeneath = (tx: Transaction, taskId: string) =>
   tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(
-    // Nothing beneath a dropped task is still to do.
+    // Nothing beneath a dropped or deleted task is still to do.
     `WITH RECURSIVE beneath(id) AS (
-       SELECT id FROM tasks WHERE parent_id = ? AND dropped_at IS NULL
-       UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id WHERE t.dropped_at IS NULL
+       SELECT id FROM tasks WHERE parent_id = ? AND dropped_at IS NULL AND deleted_at IS NULL
+       UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id WHERE t.dropped_at IS NULL AND t.deleted_at IS NULL
      )
      SELECT id, repeat_mode FROM tasks WHERE id IN (SELECT id FROM beneath) AND id != ? AND completed_at IS NULL`,
     [taskId, taskId],
@@ -122,6 +122,31 @@ export function dropTask(taskId: string, how?: 'skip' | 'completely'): Promise<b
     await tx.execute('UPDATE tasks SET dropped_at = ?, _metadata = ? WHERE id = ?', [droppedAt, metadata, taskId]);
     if (how === 'skip') await createSuccessor(tx, taskId, droppedAt, metadata);
     return false;
+  });
+}
+
+/**
+ * Deletes a task and everything beneath it, in one operation. With anything beneath and no `confirmed`, nothing is
+ * written and this says how many tasks there are.
+ */
+export function deleteTask(taskId: string, confirmed = false): Promise<number | null> {
+  const metadata = operationMetadata(OperationName.deleteTask);
+  const deletedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    const beneath = await tx.getAll<{ id: string }>(
+      `WITH RECURSIVE beneath(id) AS (
+         SELECT id FROM tasks WHERE parent_id = ? AND deleted_at IS NULL
+         UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id WHERE t.deleted_at IS NULL
+       )
+       SELECT id FROM beneath WHERE id != ?`,
+      [taskId, taskId],
+    );
+    if (beneath.length > 0 && !confirmed) return beneath.length;
+    // The task itself comes first: the server reads the operation from it.
+    for (const id of [taskId, ...beneath.map((t) => t.id)]) {
+      await tx.execute('UPDATE tasks SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, id]);
+    }
+    return null;
   });
 }
 

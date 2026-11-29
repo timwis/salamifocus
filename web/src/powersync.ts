@@ -25,6 +25,7 @@ export const schema = new Schema({
       note: column.text,
       completed_at: column.text,
       dropped_at: column.text,
+      deleted_at: column.text,
       defer_until: column.text,
       due_at: column.text,
       flagged: column.integer,

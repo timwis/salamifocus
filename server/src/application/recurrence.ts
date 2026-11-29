@@ -102,7 +102,7 @@ async function successorPlan(mutations: Mutations, task: Row, completedAt: strin
           .sort()[0] ?? null);
   return planSuccessor(
     { ...occurrence, repeatMode: occurrence.repeatMode!, repeatTimeZone: occurrence.repeatTimeZone! },
-    await Promise.all(beneath.map(async (t) => ({ ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)), leftBehind: t.dropped_at !== null }))),
+    await Promise.all(beneath.map(async (t) => ({ ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)), leftBehind: t.dropped_at !== null || t.deleted_at !== null }))),
     completedAt,
     after === null ? null : positionBetween(after, next),
   );
@@ -144,13 +144,15 @@ export async function untouchedSuccessor(mutations: Mutations, task: Row): Promi
   if (task.repeat_mode === null || task.repeat_time_zone === null || finishedAt === null) return [];
   await mutations.lock('task-hierarchy');
   const successor = await mutations.read('task', await successorId(task.id as string));
-  if (!successor) return [];
+  // A deleted next occurrence is gone already, so there is nothing to take away or to ask about.
+  if (!successor || successor.deleted_at !== null) return [];
   const tree = [successor, ...beneathOf(successor.id as string, await mutations.list('task', { column: 'project_id', value: successor.project_id as string | null }))];
   const current: CurrentTask[] = await Promise.all(
     tree.map(async (t) => ({
       ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)),
       completedAt: t.completed_at as string | null,
       droppedAt: t.dropped_at as string | null,
+      deletedAt: t.deleted_at as string | null,
       flagged: t.flagged as boolean,
     })),
   );

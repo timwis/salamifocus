@@ -74,5 +74,8 @@ const droppedAt = `(WITH RECURSIVE up(id, parent_id, value) AS (
 /** Selects `droppedAt`, the drop date in effect for a task. */
 export const droppedAtColumn = `${droppedAt} AS "droppedAt"`;
 
-/** Holds for a task (aliased `t`) that is neither completed nor dropped: work still to do. */
-export const openCondition = `t.completed_at IS NULL AND ${droppedAt} IS NULL`;
+/** Holds for a task (aliased `t`) that has not been deleted. No view shows a deleted one. */
+export const presentCondition = 't.deleted_at IS NULL';
+
+/** Holds for a task (aliased `t`) that is not deleted, completed or dropped: work still to do. */
+export const openCondition = `${presentCondition} AND t.completed_at IS NULL AND ${droppedAt} IS NULL`;

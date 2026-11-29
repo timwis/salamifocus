@@ -14,6 +14,7 @@ import {
   peopleIn,
   peopleTagColumn,
   placedTags,
+  presentCondition,
   projectStatusColumn,
   projectStatusOf,
   scopeFolderColumn,
@@ -63,7 +64,7 @@ export type Application = ReturnType<typeof createApplication>;
 
 /** How many of a task's children (aliased `t`) are still to do, which is what makes it blocked. The web client counts them the same way, in web/src/queries.ts. */
 const unfinishedChildren = (sql: Sql) =>
-  sql`(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL)::int AS "unfinishedChildren"`;
+  sql`(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL AND c.deleted_at IS NULL)::int AS "unfinishedChildren"`;
 
 /** The drop date in effect for a task (aliased `t`). */
 const droppedAt = (sql: Sql) => sql.unsafe(droppedAtColumn);
@@ -77,7 +78,7 @@ const dueBy = (sql: Sql) => sql.unsafe(dueByColumn);
 /** The status of a task's (aliased `t`) project, or null when it has none. */
 const projectStatus = (sql: Sql) => sql.unsafe(projectStatusColumn);
 
-/** Limits tasks (aliased `t`) to work still to do, except under Everything, as the clients do. */
+/** Limits tasks (aliased `t`) to work still to do, or under Everything to any not deleted, as the clients do. */
 const unfinishedUnless = (sql: Sql, visibility: Visibility) => sql.unsafe(visibilityCondition(visibility));
 
 /**
@@ -476,7 +477,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, t.repeat_mode, t.repeat_time_zone, t.repeat_day, c.id AS capture_id, c.text, c.recording_type, c.captured_at,
                ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
         FROM tasks t LEFT JOIN captures c ON c.task_id = t.id
-        WHERE t.id = ${id}::uuid`,
+        WHERE t.id = ${id}::uuid AND ${sql.unsafe(presentCondition)}`,
       sql<{ tag_id: string }[]>`SELECT tag_id FROM task_tags WHERE task_id = ${id}::uuid`,
       tags(),
     ]);
