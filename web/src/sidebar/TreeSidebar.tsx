@@ -47,6 +47,8 @@ export interface TreeSidebarProps<N extends TreeNode> {
   createsInside: (node: N) => boolean;
   newKinds: readonly NewItemKind[];
   actions?: readonly SidebarAction<N>[];
+  /** Items left out of view. They keep their places, so new positions are still worked out among all siblings. */
+  hidden?: (node: N) => boolean;
   /** A word shown after an item's name, such as "Paused", or null. */
   badgeOf?: (node: N) => string | null;
   hint: string;
@@ -73,10 +75,12 @@ const EMPTY = 'empty';
 
 const childrenOf = <N extends TreeNode>(node: N): readonly N[] => (node.children ?? []) as readonly N[];
 
-function flatten<N extends TreeNode>(nodes: readonly N[], collapsed: Set<string>, parent: Row<N> | null = null): Row<N>[] {
+/** The rows in view, each with its place among all its siblings, hidden ones included. */
+function flatten<N extends TreeNode>(nodes: readonly N[], collapsed: Set<string>, hidden: (node: N) => boolean, parent: Row<N> | null = null): Row<N>[] {
   return nodes.flatMap((node, index) => {
+    if (hidden(node)) return [];
     const row: Row<N> = { node, depth: (parent?.depth ?? 0) + 1, parentId: parent?.node.id ?? null, siblings: nodes, index };
-    return node.children && !collapsed.has(node.id) ? [row, ...flatten(childrenOf(node), collapsed, row)] : [row];
+    return node.children && !collapsed.has(node.id) ? [row, ...flatten(childrenOf(node), collapsed, hidden, row)] : [row];
   });
 }
 
@@ -99,9 +103,10 @@ function useCollapsed(storageKey: string) {
  * the outline shows.
  */
 export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
-  const { tree, selection, multiple, onSelect, kindOf, canContain, createsInside, newKinds, actions = [], badgeOf } = props;
+  const { tree, selection, multiple, onSelect, kindOf, canContain, createsInside, newKinds, actions = [], badgeOf, hidden = () => false } = props;
   const [collapsed, setCollapsed] = useCollapsed(props.collapsedStorageKey);
-  const rows = flatten(tree, collapsed);
+  const rows = flatten(tree, collapsed, hidden);
+  const shown = (nodes: readonly N[]) => nodes.filter((node) => !hidden(node));
   const current = useCurrentRow(
     rows.map((r) => r.node.id),
     selection[0] ?? null,
@@ -138,7 +143,7 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
   }
 
   const selected = new Set(selection);
-  const expandable = (node: N) => node.children !== undefined && (node.children.length > 0 || createsInside(node));
+  const expandable = (node: N) => node.children !== undefined && (shown(childrenOf(node)).length > 0 || createsInside(node));
 
   function toggle(id: string) {
     if (!multiple) return onSelect(selected.has(id) ? [] : [id]);
@@ -161,13 +166,13 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
       const parent = focused.node;
       const children = childrenOf(parent);
       setCollapsed(parent.id, false);
-      const descendants = flatten(children, new Set([...collapsed].filter((id) => id !== parent.id)), focused);
+      const descendants = flatten(children, new Set([...collapsed].filter((id) => id !== parent.id)), hidden, focused);
       const afterKey = descendants.at(-1)?.node.id ?? parent.id;
       const position = positionAt(children, children.length);
       setEditing({ mode: 'create', kind, parentId: parent.id, position, afterKey, depth: focused.depth + 1, returnTo });
     } else if (focused) {
       // Skip past the focused item's expanded descendants, so the draft appears where the new item will.
-      const descendants = flatten(childrenOf(focused.node), collapsed, focused);
+      const descendants = flatten(childrenOf(focused.node), collapsed, hidden, focused);
       const afterKey = focused.node.children && !collapsed.has(focused.node.id) ? (descendants.at(-1)?.node.id ?? focused.node.id) : focused.node.id;
       const position = positionAt(focused.siblings, focused.index + 1);
       setEditing({ mode: 'create', kind, parentId: focused.parentId, position, afterKey, depth: focused.depth, returnTo });
@@ -200,14 +205,16 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
   }
 
   function reorder(row: Row<N>, by: -1 | 1) {
-    const target = row.index + by;
-    if (target < 0 || target >= row.siblings.length) return;
+    // Past the next item in view, wherever hidden ones lie.
+    const inView = shown(row.siblings);
+    const neighbour = inView[inView.findIndex((s) => s.id === row.node.id) + by];
+    if (!neighbour) return;
     const others = row.siblings.filter((s) => s.id !== row.node.id);
-    void props.move?.(row.node, row.parentId, positionAt(others, target));
+    void props.move?.(row.node, row.parentId, positionAt(others, others.indexOf(neighbour) + (by === 1 ? 1 : 0)));
   }
 
   function moveIntoItemAbove(row: Row<N>) {
-    const above = row.siblings[row.index - 1];
+    const above = shown(row.siblings.slice(0, row.index)).at(-1);
     if (!above || !canContain(above)) return;
     const children = childrenOf(above);
     setCollapsed(above.id, false);
@@ -256,7 +263,7 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
         handled();
         if (!expandable(focused.node)) return;
         if (collapsed.has(focused.node.id)) return setCollapsed(focused.node.id, false);
-        if (childrenOf(focused.node).length > 0) return focusRow(focusIndex + 1, how);
+        if (shown(childrenOf(focused.node)).length > 0) return focusRow(focusIndex + 1, how);
         return;
       case 'ArrowLeft': {
         handled();

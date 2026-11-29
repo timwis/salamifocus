@@ -163,14 +163,6 @@ export function wouldNestInItself(
   return false;
 }
 
-/** The tree without the projects `keep` turns down. Folders stay, emptied or not. */
-export function pruneProjects(tree: readonly OrganisationNode[], keep: (project: ProjectNode) => boolean): OrganisationNode[] {
-  return tree.flatMap((node): OrganisationNode[] => {
-    if (node.type === 'folder') return [{ ...node, children: pruneProjects(node.children, keep) }];
-    return keep(node) ? [node] : [];
-  });
-}
-
 export interface PlacedProject {
   project: ProjectNode;
   /** Names of the folders it is in, from the top level down, then its own. */

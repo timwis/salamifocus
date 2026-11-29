@@ -396,3 +396,36 @@ test('deleting a task that repeats asks first, since it ends the repeat', async 
   await expect(rows).toHaveCount(1);
   await expect.poll(async () => server.task(rent)).toBeNull();
 });
+
+test('a project hidden as dropped keeps its place while others are added and moved around it', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { folderId } = await phone.createFolder(`Ordering (${run})`, { position: 'aK' });
+  const named = (name: string) => `${name} (ord ${run})`;
+  await phone.createProject(named('First'), { folderId, position: 'a0' });
+  const { projectId: second } = await phone.createProject(named('Second'), { folderId, position: 'a1' });
+  await phone.dropProject(second);
+  await signIn(page);
+  await page.goto(`/projects/${folderId}`);
+  const items = sidebar(page).getByRole('treeitem').filter({ hasText: `(ord ${run})` });
+  const order = async () => (await items.allTextContents()).map((text) => text.split(' ')[0]);
+  await expect.poll(order).toEqual(['First']);
+  await page.keyboard.press('2');
+  await expect(sidebar(page).getByRole('treeitem', { name: `Ordering (${run})` })).toBeFocused();
+
+  // At the end of the folder means after the hidden one too.
+  await page.keyboard.press('n');
+  await page.getByLabel('New project name').fill(named('Third'));
+  await page.keyboard.press('Enter');
+  await expect.poll(order).toEqual(['First', 'Third']);
+  await page.keyboard.press('v');
+  await expect.poll(order).toEqual(['First', 'Second', 'Third']);
+
+  // Moving past a hidden one goes past the next one in view.
+  await page.keyboard.press('Shift+V');
+  await expect.poll(order).toEqual(['First', 'Third']);
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(order).toEqual(['Third', 'First']);
+  await page.keyboard.press('v');
+  await expect.poll(order).toEqual(['Third', 'First', 'Second']);
+});

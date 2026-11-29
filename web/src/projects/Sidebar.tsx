@@ -1,4 +1,4 @@
-import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, pruneProjects, type OrganisationNode, type Visibility } from '@salamifocus/domain';
+import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, type OrganisationNode, type Visibility } from '@salamifocus/domain';
 import { finishProject, removeFolder, removeProject } from '../lifecycle.ts';
 import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createFolder, createProject, dropProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, reopenProject, resumeProject } from '../writes.ts';
@@ -60,7 +60,8 @@ export function Sidebar({
   return (
     <TreeSidebar<OrganisationNode>
       label="Folders and projects"
-      tree={pruneProjects(tree, (p) => projectShownUnder(visibility, p.status))}
+      tree={tree}
+      hidden={(node) => node.type === 'project' && !projectShownUnder(visibility, node.status)}
       selection={selection}
       multiple
       onSelect={onSelect}
