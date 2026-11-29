@@ -36,7 +36,7 @@ export const schema = new Schema({
     { ...synced, indexes: { parent: ['parent_id'] } },
   ),
   captures: new Table({ task_id: column.text, text: column.text, captured_at: column.text }, synced),
-  folders: new Table({ name: column.text, parent_id: column.text, position: column.text }, synced),
+  folders: new Table({ name: column.text, parent_id: column.text, position: column.text, deleted_at: column.text }, synced),
   projects: new Table(
     {
       name: column.text,

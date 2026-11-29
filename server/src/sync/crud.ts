@@ -282,6 +282,19 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { folderId: id, parentId: changed(data, 'parent_id'), position: changed(data, 'position') };
   },
 
+  [OperationName.deleteFolder](entries) {
+    // The folder comes first; then the client's own copy of clearing its designations, which the server works out.
+    const [deletion, ...settings] = entries;
+    const { id, data } = onlyUpdate(deletion ? [deletion] : [], 'folders', ['deleted_at']);
+    if (typeof data.deleted_at !== 'string') throw new Malformed('A deletion must set when the folder was deleted.');
+    for (const entry of settings) {
+      if (entry.op !== 'PATCH' || entry.table !== 'settings' || Object.values(onlyColumns(entry, Object.values(scopeFolderColumn))).some((v) => v !== null)) {
+        throw new Malformed('Deleting a folder only deletes it and its designations.');
+      }
+    }
+    return { folderId: id, deletedAt: data.deleted_at };
+  },
+
   [OperationName.createProject](entries) {
     const { id, data } = onlyInsert(entries, 'projects', ['name', 'kind', 'folder_id', 'position']);
     return { projectId: id, name: data.name, kind: data.kind, folderId: data.folder_id ?? null, position: data.position };

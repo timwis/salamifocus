@@ -1,5 +1,5 @@
 import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, pruneProjects, type OrganisationNode, type Visibility } from '@salamifocus/domain';
-import { finishProject, removeProject } from '../lifecycle.ts';
+import { finishProject, removeFolder, removeProject } from '../lifecycle.ts';
 import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createFolder, createProject, dropProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, reopenProject, resumeProject } from '../writes.ts';
 
@@ -39,8 +39,8 @@ const actions: SidebarAction<OrganisationNode>[] = [
   {
     key: 'Delete',
     aliases: ['Backspace'],
-    label: (node) => (node.type === 'folder' ? null : 'Delete'),
-    run: (node) => removeProject(node),
+    label: () => 'Delete',
+    run: (node) => (node.type === 'folder' ? removeFolder(node) : removeProject(node)),
   },
 ];
 

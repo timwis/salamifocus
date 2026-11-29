@@ -158,7 +158,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
   /** Folders, projects and single-action lists as the Projects sidebar nests them. */
   async function organisation(): Promise<OrganisationNode[]> {
     const [folders, projects] = await Promise.all([
-      sql`SELECT id, name, parent_id, position FROM folders`,
+      sql`SELECT id, name, parent_id, position FROM folders WHERE deleted_at IS NULL`,
       sql`SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects WHERE deleted_at IS NULL`,
     ]);
     return buildTree(

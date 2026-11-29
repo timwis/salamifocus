@@ -1,4 +1,4 @@
-import { completeProject, completeTask, deleteProject, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
+import { completeProject, completeTask, deleteFolder, deleteProject, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -86,4 +86,12 @@ export async function removeProject(project: { id: string; name: string }, confi
     message: `Delete “${project.name}” and ${count(tasks, 'task')} in it?`,
     choices: [{ label: 'Delete all', run: () => removeProject(project, true) }],
   };
+}
+
+/** Deletes an empty folder, or says why one with anything in it stays. */
+export async function removeFolder(folder: { id: string; name: string }): Promise<Question | null> {
+  const kept = await deleteFolder(folder.id);
+  if (!kept) return null;
+  const hidden = kept.onlyFinished ? ' What is in it is completed or dropped: press V to show it.' : '';
+  return { message: `“${folder.name}” is not empty, so it stays. Move or delete what is in it first.${hidden}`, choices: [] };
 }

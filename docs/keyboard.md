@@ -102,7 +102,7 @@ Folders, projects and single-action lists. Selecting a folder shows every projec
 | P | Pause the project or single-action list, or resume it if it is paused |
 | E | Complete the project, or reopen it if it is completed. Not for single-action lists |
 | D | Drop the project or single-action list, or restore it if it is dropped |
-| Delete or Backspace | Delete the project or single-action list and its tasks |
+| Delete or Backspace | Delete the project or single-action list and its tasks, or an empty folder |
 | Alt+↑ / Alt+↓ | Move the item up or down among its siblings |
 | Alt+→ | Move the item into the folder just above it |
 | Alt+← | Move the item out of its folder |
@@ -117,6 +117,8 @@ A completed project, and a dropped project or list, leave Available and Remainin
 A project brought back is paused again if it was paused.
 
 Deleting a project or list takes it and every task in it out of every view; they are kept in history. With any tasks in it, you are asked first: delete them all (Enter) or nothing (Escape).
+
+A folder can be deleted only when it is empty: one holding any folder, project or list, completed and dropped ones included, stays and says so. A folder chosen for Actionable stops being chosen when it is deleted.
 
 A paused project stays in the sidebar, marked **Paused**, and can still be selected and edited. None of its tasks is available until it is resumed: they show under Remaining and Everything, never under Available. Its heading in the outline says **Paused**, and elsewhere (in Tags) its tasks say **Project paused**.
 

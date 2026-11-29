@@ -271,3 +271,30 @@ test('Delete removes a project and its tasks after asking, from the sidebar', as
   await page.keyboard.press('v');
   await expect(item).toHaveCount(0);
 });
+
+test('Delete removes an empty folder, and says why one with something in it stays', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const archive = `Archive (${run})`;
+  const { folderId } = await phone.createFolder(archive, { position: 'aH' });
+  const { projectId } = await phone.createProject(`Old letters (${run})`, { folderId });
+  await signIn(page);
+  await page.goto(`/projects/${folderId}`);
+  const item = sidebar(page).getByRole('treeitem', { name: archive });
+  await expect(item).toBeVisible();
+  await page.keyboard.press('2');
+  await expect(item).toBeFocused();
+
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText(`“${archive}” is not empty, so it stays.`);
+  await expect(prompt(page).getByRole('button', { name: 'OK' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(prompt(page)).toHaveCount(0);
+  await expect(item).toBeFocused();
+
+  await phone.deleteProject(projectId);
+  await expect(sidebar(page).getByRole('treeitem', { name: `Old letters (${run})` })).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect(item).toHaveCount(0);
+  await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();
+  await expect.poll(async () => JSON.stringify(await server.organisation())).not.toContain(folderId);
+});

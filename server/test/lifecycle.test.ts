@@ -408,3 +408,47 @@ describe('deleting a project', () => {
     assert.equal(await deleteProject(crypto.randomUUID()), 'not_found');
   });
 });
+
+async function folder(name: string, parentId: string | null = null) {
+  const folderId = crypto.randomUUID();
+  assert.equal(await perform(OperationName.createFolder, { folderId, name, parentId, position: 'a0' }), 'applied');
+  return folderId;
+}
+
+describe('deleting a folder', () => {
+  const deleteFolder = (folderId: string) => perform(OperationName.deleteFolder, { folderId, deletedAt: at });
+  const listed = async (folderId: string) => JSON.stringify(await h.application.organisation()).includes(folderId);
+
+  it('is refused while it holds anything, even a completed project, until that is moved or deleted', async () => {
+    const outer = await folder('Old house');
+    const inner = await folder('Repairs', outer);
+    const done = await project('Fix the roof', 'project', inner);
+    await perform(OperationName.completeProject, { projectId: done, completedAt: at });
+
+    assert.equal(await deleteFolder(outer), 'folder_not_empty');
+    assert.equal(await deleteFolder(inner), 'folder_not_empty');
+    assert.equal(await listed(inner), true);
+
+    await perform(OperationName.deleteProject, { projectId: done, deletedAt: at });
+    assert.equal(await deleteFolder(inner), 'applied');
+    assert.equal(await deleteFolder(outer), 'applied');
+
+    assert.equal(await listed(outer), false);
+    const last = (await h.application.history(outer)).at(-1);
+    assert.deepEqual([last?.operation, last?.changes[0]?.after], ['delete_folder', { deleted_at: at }]);
+    assert.equal(await deleteFolder(outer), 'applied');
+    assert.equal(await deleteFolder(crypto.randomUUID()), 'not_found');
+  });
+
+  it('stops being designated, and takes nothing new', async () => {
+    const work = await folder('Old job');
+    await perform(OperationName.designateFolder, { scope: 'work', folderId: work });
+
+    await deleteFolder(work);
+
+    assert.equal((await h.application.settings()).folders.work, null);
+    assert.equal(await perform(OperationName.createProject, { projectId: crypto.randomUUID(), name: 'x', kind: 'project', folderId: work, position: 'a0' }), 'not_found');
+    assert.equal(await perform(OperationName.createFolder, { folderId: crypto.randomUUID(), name: 'x', parentId: work, position: 'a0' }), 'not_found');
+    assert.equal(await perform(OperationName.designateFolder, { scope: 'work', folderId: work }), 'not_found');
+  });
+});

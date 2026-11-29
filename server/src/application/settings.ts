@@ -2,6 +2,7 @@ import { isFolderScope, OperationName, peopleTagColumn, scopeFolderColumn, setti
 import * as args from './arguments.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
+import { checkFolderExists } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 
 export interface DesignateFolderArgs {
@@ -21,7 +22,7 @@ export const designateFolder: OperationDefinition<DesignateFolderArgs> = {
     return { scope: a.scope, folderId };
   },
   async apply(mutations: Mutations, { scope, folderId }) {
-    if (folderId !== null && !(await mutations.exists('folder', folderId))) throw new Rejection('not_found', 'That folder no longer exists.');
+    await checkFolderExists(mutations, folderId);
     await mutations.update('setting', settingsId, { [scopeFolderColumn[scope]]: folderId });
   },
 };

@@ -1,4 +1,4 @@
-import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, wouldNestInItself } from '@salamifocus/domain';
+import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, scopeFolderColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
@@ -17,10 +17,11 @@ export function checkPosition(position: string): string {
   return position;
 }
 
-async function checkFolderExists(mutations: Mutations, folderId: string | null | undefined): Promise<void> {
-  if (folderId && !(await mutations.exists('folder', folderId))) {
-    throw new Rejection('not_found', 'That folder no longer exists.');
-  }
+/** Checks that a folder can take something: it exists and has not been deleted. Holds it until the operation ends. */
+export async function checkFolderExists(mutations: Mutations, folderId: string | null | undefined): Promise<void> {
+  if (!folderId) return;
+  const folder = await mutations.read('folder', folderId);
+  if (!folder || folder.deleted_at !== null) throw new Rejection('not_found', 'That folder no longer exists.');
 }
 
 /** Checks that work can be put in a project: it exists and has not been completed or dropped. */
@@ -113,6 +114,38 @@ export const moveFolder: OperationDefinition<MoveFolderArgs> = {
       patch.parent_id = parentId;
     }
     await mutations.update('folder', folderId, patch);
+  },
+};
+
+export interface DeleteFolderArgs {
+  folderId: string;
+  deletedAt: string;
+}
+
+/**
+ * Deletes an empty folder; one with anything in it, finished or not, is refused, so nothing is lost with it. A folder
+ * designated for an Actionable perspective stops being.
+ */
+export const deleteFolder: OperationDefinition<DeleteFolderArgs> = {
+  name: OperationName.deleteFolder,
+  parse(input, now) {
+    const a = args.record(input);
+    return { folderId: args.uuid(a, 'folderId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+  },
+  async apply(mutations, { folderId, deletedAt }) {
+    const folder = await mutations.read('folder', folderId);
+    if (!folder) throw new Rejection('not_found', 'That folder no longer exists.');
+    if (folder.deleted_at !== null) return;
+    const contents = [
+      ...(await mutations.list('folder', { column: 'parent_id', value: folderId })),
+      ...(await mutations.list('project', { column: 'folder_id', value: folderId })),
+    ];
+    if (contents.some((item) => item.deleted_at === null)) throw new Rejection('folder_not_empty', 'A folder with anything in it cannot be deleted.');
+    const settings = await mutations.read('setting', settingsId);
+    for (const column of Object.values(scopeFolderColumn)) {
+      if (settings?.[column] === folderId) await mutations.update('setting', settingsId, { [column]: null });
+    }
+    await mutations.update('folder', folderId, { deleted_at: deletedAt });
   },
 };
 
@@ -339,6 +372,7 @@ export const organisationOperations = [
   createFolder,
   renameFolder,
   moveFolder,
+  deleteFolder,
   createProject,
   renameProject,
   moveProject,

@@ -349,6 +349,21 @@ describe('uploading a client transaction', () => {
     assert.equal(await h.application.task(taskId), null);
   });
 
+  it('deletes a folder with the client’s own copy of clearing its designation', async () => {
+    const folderId = crypto.randomUUID();
+    await upload([{ op: 'PUT', table: 'folders', id: folderId, data: { name: 'Old flat', parent_id: null, position: 'a0' }, metadata: operationMetadata(OperationName.createFolder) }]);
+    await upload([{ op: 'PATCH', table: 'settings', id: settingsId, data: { personal_folder_id: folderId }, metadata: operationMetadata(OperationName.designateFolder) }]);
+    const metadata = operationMetadata(OperationName.deleteFolder);
+
+    const results = await upload([
+      { op: 'PATCH', table: 'folders', id: folderId, data: { deleted_at: '2026-11-14T15:30:00.000Z' }, metadata },
+      { op: 'PATCH', table: 'settings', id: settingsId, data: { personal_folder_id: null }, metadata },
+    ]);
+
+    assert.deepEqual(results.map((r) => r.outcome), ['applied']);
+    assert.equal((await h.application.settings()).folders.personal, null);
+  });
+
   it('drops and restores a project', async () => {
     const projectId = crypto.randomUUID();
     await upload([{ op: 'PUT', table: 'projects', id: projectId, data: { name: 'Pond', kind: 'project', folder_id: null, position: 'a0' }, metadata: operationMetadata(OperationName.createProject) }]);

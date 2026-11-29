@@ -23,6 +23,7 @@ export const OperationName = {
   createFolder: 'create_folder',
   renameFolder: 'rename_folder',
   moveFolder: 'move_folder',
+  deleteFolder: 'delete_folder',
   createProject: 'create_project',
   renameProject: 'rename_project',
   moveProject: 'move_project',

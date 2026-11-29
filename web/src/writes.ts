@@ -338,6 +338,27 @@ export function moveFolder(folderId: string, parentId: string | null, position: 
   );
 }
 
+/**
+ * Deletes a folder if it is empty. A designation of it for an Actionable perspective is cleared. One with anything in
+ * it is left alone, and this says whether all of that is completed or dropped projects, which are out of view.
+ */
+export function deleteFolder(folderId: string): Promise<{ onlyFinished: boolean } | null> {
+  const metadata = operationMetadata(OperationName.deleteFolder);
+  return db.writeTransaction(async (tx) => {
+    const contents = await tx.getAll<{ finished: number }>(
+      `SELECT 0 AS finished FROM folders WHERE parent_id = ? AND deleted_at IS NULL
+       UNION ALL SELECT completed_at IS NOT NULL OR dropped_at IS NOT NULL FROM projects WHERE folder_id = ? AND deleted_at IS NULL`,
+      [folderId, folderId],
+    );
+    if (contents.length > 0) return { onlyFinished: contents.every((item) => item.finished) };
+    await tx.execute('UPDATE folders SET deleted_at = ?, _metadata = ? WHERE id = ?', [new Date().toISOString(), metadata, folderId]);
+    for (const column of Object.values(scopeFolderColumn)) {
+      await tx.execute(`UPDATE settings SET ${column} = NULL, _metadata = ? WHERE ${column} = ?`, [metadata, folderId]);
+    }
+    return null;
+  });
+}
+
 export function createProject(projectId: string, name: string, kind: ProjectKind, folderId: string | null, position: string) {
   return write(
     OperationName.createProject,

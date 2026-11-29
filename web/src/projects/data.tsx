@@ -46,7 +46,7 @@ const OrganisationContext = createContext<Organisation | null>(null);
  * task editor's project type-ahead is ready as soon as it opens.
  */
 export function OrganisationProvider({ children }: { children: ReactNode }) {
-  const { data: folders } = useQuery<FolderRow>('SELECT id, name, parent_id, position FROM folders');
+  const { data: folders } = useQuery<FolderRow>('SELECT id, name, parent_id, position FROM folders WHERE deleted_at IS NULL');
   const { data: projects } = useQuery<ProjectRow>('SELECT id, name, kind, status, completed_at, dropped_at, folder_id, position FROM projects WHERE deleted_at IS NULL');
   const value = useMemo(() => {
     const tree = buildTree(
