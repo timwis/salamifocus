@@ -30,9 +30,12 @@
             android:label="@string/capture_shortcut_long"
             android:taskAffinity="dev.salamifocus.capture"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <!-- Opening this records, so other apps may not. DUMP is held by adb's shell, for timing launches;
+             the app's own shortcut and notification need no permission. -->
         <activity
             android:name=".ui.RecordActivity"
             android:exported="true"
+            android:permission="android.permission.DUMP"
             android:label="@string/record_shortcut_long"
             android:taskAffinity="dev.salamifocus.record" />
         <service
