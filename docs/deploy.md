@@ -51,6 +51,8 @@ docker compose pull
 op run -- docker compose up -d --wait
 ```
 
+Update the server before installing a newer phone app. A server rejects operations it does not know, and the phone then drops the rows they wrote: a voice capture sent to a server from before voice capture would lose its Inbox task, leaving only the recording on the phone.
+
 To pin a build or roll back, set `VERSION=sha-<commit>` in `.env`. Migrations only move forward, so a rollback past a migration needs a restore. When `deploy/compose.yml` changes, copy it over again.
 
 ## Backups
@@ -162,3 +164,15 @@ adb shell am force-stop dev.salamifocus && adb logcat -c
 adb shell am start -W -n dev.salamifocus/.ui.CaptureActivity   # TotalTime: first frame
 adb logcat -d | grep "Fully drawn dev.salamifocus"              # keyboard up, ready to type
 ```
+
+To speak a capture instead, drag out **Record** the same way. It starts recording at once, asking for the microphone the first time. Recording carries on with the screen locked; stop it on screen or with **Stop and save** in the notification. The recording stays on the phone and can be played from the Inbox there. Only its Inbox task, titled with the time, reaches the server. A phone call, or anything else that takes the microphone, ends the recording and keeps what was said.
+
+To measure how long **Record** takes to start recording from a stopped app, once the microphone is allowed and with the phone unlocked:
+
+```sh
+adb shell am force-stop dev.salamifocus && adb logcat -c
+adb shell am start -W -n dev.salamifocus/.ui.RecordActivity    # TotalTime: first frame
+adb logcat -d | grep "Fully drawn dev.salamifocus"              # audio is being recorded
+```
+
+Each run starts a real voice capture, which stays in the Inbox.

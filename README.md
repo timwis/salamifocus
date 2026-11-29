@@ -57,4 +57,6 @@ pnpm test:e2e:web       # web client in Chromium; extra arguments go to Playwrig
 pnpm test:e2e:android   # Android app on the running emulator; needs JDK 17
 ```
 
+If a phone is also plugged in, set `ANDROID_SERIAL=emulator-5554` (see `adb devices`). Otherwise the Android run targets the phone too, where it can replace or remove the installed app, along with anything not yet uploaded and every recording.
+
 A simulated other client uploads through the real sync endpoint. A small proxy (`e2e/support/network-switch.ts`) stands between each client and the server so the tests can take that client offline.
