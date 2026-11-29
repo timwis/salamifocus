@@ -38,6 +38,7 @@ export const OperationName = {
   createTag: 'create_tag',
   renameTag: 'rename_tag',
   moveTag: 'move_tag',
+  deleteTag: 'delete_tag',
   tagTask: 'tag_task',
   untagTask: 'untag_task',
   designateFolder: 'designate_folder',

@@ -2,7 +2,7 @@ import { RepeatMode, successorId } from '@salamifocus/domain';
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
-import { run, sidebar, signIn } from '../support/web.ts';
+import { run, sidebar, signIn, tagItem, tagSidebar } from '../support/web.ts';
 
 // Finishing and retiring work from the keyboard.
 
@@ -297,4 +297,39 @@ test('Delete removes an empty folder, and says why one with something in it stay
   await expect(item).toHaveCount(0);
   await expect(sidebar(page).locator('[tabindex="0"]')).toBeFocused();
   await expect.poll(async () => JSON.stringify(await server.organisation())).not.toContain(folderId);
+});
+
+test('Delete removes a tag from its tasks, asking first when there are tags beneath it', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const chores = `Chore tags (${run})`;
+  const { projectId } = await phone.createProject(chores, { position: 'aI' });
+  const { taskId } = await phone.createTask(projectId, `Wash the car ${run}`, 'a0');
+  const { tagId: outside } = await phone.createTag(`Outside ${run}`, { position: 'a8' });
+  const { tagId: drive } = await phone.createTag(`Drive ${run}`, { parentId: outside });
+  const { tagId: spare } = await phone.createTag(`Spare ${run}`, { position: 'a9' });
+  await phone.tagTask(taskId, drive);
+  await signIn(page);
+  await page.goto(`/tags/${outside}`);
+  const parent = tagItem(page, `Outside ${run}`);
+  await expect(parent).toBeVisible();
+  await page.keyboard.press('3');
+  await expect(parent).toBeFocused();
+
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText(`Delete “Outside ${run}” and 1 tag beneath it?`);
+  await expect(prompt(page).getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(parent).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(prompt(page).getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(parent).toHaveCount(0);
+  await expect(tagSidebar(page).locator('[tabindex="0"]')).toBeFocused();
+  await expect.poll(async () => (await server.task(taskId))?.tags).toEqual([]);
+
+  // A tag with nothing beneath it goes at once.
+  await tagItem(page, `Spare ${run}`).click();
+  await page.keyboard.press('Delete');
+  await expect(tagItem(page, `Spare ${run}`)).toHaveCount(0);
+  await expect.poll(async () => JSON.stringify(await server.tags())).not.toContain(spare);
 });

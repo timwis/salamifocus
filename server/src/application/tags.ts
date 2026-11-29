@@ -1,12 +1,15 @@
-import { OperationName, wouldNestInItself } from '@salamifocus/domain';
+import { OperationName, peopleTagColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { checkName, checkPosition, type RenameArgs } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 
-async function checkTagExists(mutations: Mutations, tagId: string | null | undefined): Promise<void> {
-  if (tagId && !(await mutations.exists('tag', tagId))) throw new Rejection('not_found', 'That tag no longer exists.');
+/** Checks that a tag can be used: it exists and has not been deleted. Holds it until the operation ends. */
+export async function checkTagExists(mutations: Mutations, tagId: string | null | undefined): Promise<void> {
+  if (!tagId) return;
+  const tag = await mutations.read('tag', tagId);
+  if (!tag || tag.deleted_at !== null) throw new Rejection('not_found', 'That tag no longer exists.');
 }
 
 export interface CreateTagArgs {
@@ -80,6 +83,42 @@ export const moveTag: OperationDefinition<MoveTagArgs> = {
 };
 
 
+export interface DeleteTagArgs {
+  tagId: string;
+  deletedAt: string;
+}
+
+/**
+ * Deletes a tag and every tag beneath it, taking each off its tasks; the tasks themselves stay, and one left with no
+ * tag waits in the Inbox again. A People tag that is deleted stops being designated. A client asks the user first
+ * when there are tags beneath.
+ */
+export const deleteTag: OperationDefinition<DeleteTagArgs> = {
+  name: OperationName.deleteTag,
+  parse(input, now) {
+    const a = args.record(input);
+    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+  },
+  async apply(mutations, { tagId, deletedAt }) {
+    await mutations.lock('tag-hierarchy');
+    const tag = await mutations.read('tag', tagId);
+    if (!tag) throw new Rejection('not_found', 'That tag no longer exists.');
+    if (tag.deleted_at !== null) return;
+    const tags = await mutations.list('tag');
+    const branch = new Set([tagId]);
+    // A Set grows as it is walked, so this reaches every depth.
+    for (const id of branch) for (const t of tags) if (t.parent_id === id && t.deleted_at === null) branch.add(t.id as string);
+    const settings = await mutations.read('setting', settingsId);
+    if (branch.has(settings?.[peopleTagColumn] as string)) await mutations.update('setting', settingsId, { [peopleTagColumn]: null });
+    for (const id of branch) {
+      // Held first, so no task can be given the tag while its links are being removed.
+      await mutations.read('tag', id);
+      for (const link of await mutations.list('task_tag', { column: 'tag_id', value: id })) await mutations.delete('task_tag', link.id as string);
+      await mutations.update('tag', id, { deleted_at: deletedAt });
+    }
+  },
+};
+
 export interface TagTaskArgs {
   taskTagId: string;
   taskId: string;
@@ -132,4 +171,4 @@ export const untagTask: OperationDefinition<UntagTaskArgs> = {
   },
 };
 
-export const tagOperations = [createTag, renameTag, moveTag, tagTask, untagTask];
+export const tagOperations = [createTag, renameTag, moveTag, deleteTag, tagTask, untagTask];

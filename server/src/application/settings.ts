@@ -4,6 +4,7 @@ import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { checkFolderExists } from './organisation.ts';
 import { Rejection } from './rejection.ts';
+import { checkTagExists } from './tags.ts';
 
 export interface DesignateFolderArgs {
   scope: FolderScope;
@@ -41,7 +42,7 @@ export const designatePeopleTag: OperationDefinition<DesignatePeopleTagArgs> = {
     return { tagId };
   },
   async apply(mutations: Mutations, { tagId }) {
-    if (tagId !== null && !(await mutations.exists('tag', tagId))) throw new Rejection('not_found', 'That tag no longer exists.');
+    await checkTagExists(mutations, tagId);
     await mutations.update('setting', settingsId, { [peopleTagColumn]: tagId });
   },
 };

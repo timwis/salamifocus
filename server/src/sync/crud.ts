@@ -385,6 +385,22 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { tagId: id, parentId: changed(data, 'parent_id'), position: changed(data, 'position') };
   },
 
+  [OperationName.deleteTag](entries) {
+    // The tag comes first; then the client's own copy of deleting the tags beneath it, removing their links and
+    // clearing the People designation, which the server works out.
+    const [deletion] = entries;
+    const { id, data } = onlyUpdate(deletion ? [deletion] : [], 'tags', ['deleted_at']);
+    if (typeof data.deleted_at !== 'string') throw new Malformed('A deletion must set when the tag was deleted.');
+    for (const entry of entries) {
+      if (entry.op === 'DELETE' && entry.table === 'task_tags') continue;
+      if (entry.op === 'PATCH' && entry.table === 'settings' && onlyColumns(entry, [peopleTagColumn])[peopleTagColumn] === null) continue;
+      if (entry.op !== 'PATCH' || entry.table !== 'tags' || typeof onlyColumns(entry, ['deleted_at']).deleted_at !== 'string') {
+        throw new Malformed('Deleting a tag only deletes it and the tags beneath it, and takes them off tasks.');
+      }
+    }
+    return { tagId: id, deletedAt: data.deleted_at };
+  },
+
   [OperationName.tagTask](entries) {
     const { id, data } = onlyInsert(entries, 'task_tags', ['task_id', 'tag_id']);
     return { taskTagId: id, taskId: data.task_id, tagId: data.tag_id };

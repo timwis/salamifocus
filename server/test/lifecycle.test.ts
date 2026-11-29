@@ -452,3 +452,43 @@ describe('deleting a folder', () => {
     assert.equal(await perform(OperationName.designateFolder, { scope: 'work', folderId: work }), 'not_found');
   });
 });
+
+describe('deleting a tag', () => {
+  const tag = async (name: string, parentId: string | null = null) => {
+    const tagId = crypto.randomUUID();
+    assert.equal(await perform(OperationName.createTag, { tagId, name, parentId, position: 'a0' }), 'applied');
+    return tagId;
+  };
+  const link = async (taskId: string, tagId: string) => perform(OperationName.tagTask, { taskTagId: crypto.randomUUID(), taskId, tagId });
+  const deleteTag = (tagId: string) => perform(OperationName.deleteTag, { tagId, deletedAt: at });
+
+  it('takes it and the tags beneath it off their tasks, which stay, with the removal in each one’s history', async () => {
+    const people = await tag('People');
+    const club = await tag('Club', people);
+    const sam = await tag('Sam', club);
+    const calls = await tag('Calls');
+    await perform(OperationName.designatePeopleTag, { tagId: club });
+    const id = await project('Club night');
+    const ring = await addTask(id, 'Ring about the hall');
+    const ask = await addTask(id, 'Ask about the keys', null, 'a1');
+    await link(ring, sam);
+    await link(ring, calls);
+    await link(ask, sam);
+
+    assert.equal(await deleteTag(people), 'applied');
+
+    assert.equal(JSON.stringify(await h.application.tags()).includes(sam), false);
+    assert.equal(JSON.stringify(await h.application.tags()).includes(calls), true);
+    assert.deepEqual((await h.application.task(ring))?.tags.map((t) => t.id), [calls]);
+    assert.deepEqual((await h.application.task(ask))?.tags, []);
+    assert.equal((await h.application.inbox()).some((entry) => entry.id === ask), true);
+    assert.equal((await h.application.settings()).peopleTagId, null);
+    const removal = (await h.application.history(ask)).at(-1);
+    assert.deepEqual([removal?.operation, removal?.changes.map((c) => [c.entity, c.kind])], ['delete_tag', [['task_tag', 'delete']]]);
+    assert.equal((await h.application.history(sam)).at(-1)?.operation, 'delete_tag');
+    assert.equal(await link(ring, sam), 'not_found');
+    assert.equal(await perform(OperationName.createTag, { tagId: crypto.randomUUID(), name: 'x', parentId: club, position: 'a0' }), 'not_found');
+    assert.equal(await deleteTag(people), 'applied');
+    assert.equal(await deleteTag(crypto.randomUUID()), 'not_found');
+  });
+});

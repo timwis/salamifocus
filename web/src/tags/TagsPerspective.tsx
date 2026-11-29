@@ -5,11 +5,14 @@ import { useNow } from '../clock.ts';
 import { go, type Place } from '../navigation.ts';
 import { Outline, type OutlineGroup } from '../outline/Outline.tsx';
 import { taskStateColumns, taskUnavailability, type TaskState } from '../queries.ts';
-import { TreeSidebar, type NewItemKind } from '../sidebar/TreeSidebar.tsx';
+import { removeTag } from '../lifecycle.ts';
+import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createTag, moveTag, renameTag } from '../writes.ts';
 import { useTags, useTaskTags } from './data.tsx';
 
 const newKinds: NewItemKind[] = [{ kind: 'tag', key: 'N', button: 'Tag', name: 'tag' }];
+
+const actions: SidebarAction<TagNode>[] = [{ key: 'Delete', aliases: ['Backspace'], label: () => 'Delete', run: (node) => removeTag(node) }];
 
 interface TaskRow extends TaskState {
   id: string;
@@ -74,6 +77,7 @@ export function TagsPerspective({ place }: { place: Place }) {
         canContain={() => true}
         createsInside={() => false}
         newKinds={newKinds}
+        actions={actions}
         hint="Press N for a new tag."
         collapsedStorageKey="salamifocus.tags.collapsed"
         create={(_kind, id, name, parentId, position) => createTag(id, name, parentId, position)}

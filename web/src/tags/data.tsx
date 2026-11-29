@@ -26,7 +26,7 @@ const TagContext = createContext<TagData | null>(null);
 
 /** Watches tags and which tasks carry them once, for every perspective below it. */
 export function TagsProvider({ children }: { children: ReactNode }) {
-  const { data: tagRows } = useQuery<TagRow>('SELECT id, name, parent_id, position FROM tags');
+  const { data: tagRows } = useQuery<TagRow>('SELECT id, name, parent_id, position FROM tags WHERE deleted_at IS NULL');
   const { data: links } = useQuery<{ task_id: string; tag_id: string }>('SELECT task_id, tag_id FROM task_tags');
   const tags = useMemo(() => {
     const tree = buildTagTree(tagRows.map((t) => ({ id: t.id, name: t.name, parentId: t.parent_id, position: t.position })));

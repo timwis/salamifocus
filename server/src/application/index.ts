@@ -169,7 +169,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
 
   /** Tags as the Tags sidebar nests them. */
   async function tags(): Promise<TagNode[]> {
-    const rows = await sql`SELECT id, name, parent_id, position FROM tags`;
+    const rows = await sql`SELECT id, name, parent_id, position FROM tags WHERE deleted_at IS NULL`;
     return buildTagTree(rows.map((t) => ({ id: t.id, name: t.name, parentId: t.parent_id, position: t.position })));
   }
 

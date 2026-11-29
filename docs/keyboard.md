@@ -140,8 +140,11 @@ Tags nest to any depth. One tag is selected at a time; selecting it covers its d
 | Alt+↑ / Alt+↓ | Move the tag up or down among its siblings |
 | Alt+→ | Move the tag inside the tag just above it |
 | Alt+← | Move the tag out of its parent |
+| Delete or Backspace | Delete the tag, taking it off its tasks |
 
-With the mouse, click selects and double-click renames. The **+ Tag** button does the same as N.
+Deleting a tag leaves its tasks as they are, without it; one left with no tag waits in the Inbox again. With tags beneath it, you are asked first: they are deleted with it (Enter) or nothing is (Escape). The People tag, deleted, stops being chosen.
+
+With the mouse, click selects and double-click renames. The **+ Tag** and **Delete** buttons do the same as N and Delete.
 
 ## Outline
 

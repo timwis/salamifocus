@@ -477,6 +477,33 @@ export function moveTag(tagId: string, parentId: string | null, position: string
   ]);
 }
 
+/**
+ * Deletes a tag and every tag beneath it, taking them off their tasks, in one operation. With tags beneath and no
+ * `confirmed`, nothing is written and this says how many.
+ */
+export function deleteTag(tagId: string, confirmed = false): Promise<number | null> {
+  const metadata = operationMetadata(OperationName.deleteTag);
+  const deletedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    const beneath = await tx.getAll<{ id: string }>(
+      `WITH RECURSIVE beneath(id) AS (
+         SELECT id FROM tags WHERE parent_id = ? AND deleted_at IS NULL
+         UNION SELECT t.id FROM tags t JOIN beneath b ON t.parent_id = b.id WHERE t.deleted_at IS NULL
+       )
+       SELECT id FROM beneath WHERE id != ?`,
+      [tagId, tagId],
+    );
+    if (beneath.length > 0 && !confirmed) return beneath.length;
+    // The tag itself comes first: the server reads the operation from it.
+    for (const id of [tagId, ...beneath.map((t) => t.id)]) {
+      await tx.execute('UPDATE tags SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, id]);
+      await tx.execute('UPDATE task_tags SET _deleted = TRUE, _metadata = ? WHERE tag_id = ?', [metadata, id]);
+      await tx.execute(`UPDATE settings SET ${peopleTagColumn} = NULL, _metadata = ? WHERE ${peopleTagColumn} = ?`, [metadata, id]);
+    }
+    return null;
+  });
+}
+
 export function tagTask(taskId: string, tagId: string) {
   return write(OperationName.tagTask, 'INSERT INTO task_tags (id, task_id, tag_id, _metadata) VALUES (?, ?, ?, ?)', (m) => [
     crypto.randomUUID(),

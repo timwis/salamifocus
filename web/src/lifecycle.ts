@@ -1,4 +1,4 @@
-import { completeProject, completeTask, deleteFolder, deleteProject, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
+import { completeProject, completeTask, deleteFolder, deleteProject, deleteTag, deleteTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -94,4 +94,14 @@ export async function removeFolder(folder: { id: string; name: string }): Promis
   if (!kept) return null;
   const hidden = kept.onlyFinished ? ' What is in it is completed or dropped: press V to show it.' : '';
   return { message: `“${folder.name}” is not empty, so it stays. Move or delete what is in it first.${hidden}`, choices: [] };
+}
+
+/** Deletes a tag, first asking when there are tags beneath it, which are deleted with it. */
+export async function removeTag(tag: { id: string; name: string }, confirmed = false): Promise<Question | null> {
+  const beneath = await deleteTag(tag.id, confirmed);
+  if (beneath === null) return null;
+  return {
+    message: `Delete “${tag.name}” and ${count(beneath, 'tag')} beneath it? Their tasks stay, without them.`,
+    choices: [{ label: 'Delete all', run: () => removeTag(tag, true) }],
+  };
 }
