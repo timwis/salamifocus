@@ -351,3 +351,36 @@ test('Delete removes a tag from its tasks, asking first when there are tags bene
   await expect(tagItem(page, `Spare ${run}`)).toHaveCount(0);
   await expect.poll(async () => JSON.stringify(await server.tags())).not.toContain(spare);
 });
+
+test('deleting a task that repeats asks first, since it ends the repeat', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const flat = `Rented flat (${run})`;
+  const { projectId } = await phone.createProject(flat, { position: 'aJ' });
+  const { taskId: rent } = await phone.createTask(projectId, `Pay the rent ${run}`, 'a0');
+  await phone.createTask(projectId, `Return the keys ${run}`, 'a1');
+  await phone.repeat(rent, RepeatMode.afterCompletion);
+  await openProject(page, projectId);
+  const rows = rowsOf(page, flat);
+  await expect(rows.first()).toContainText('Repeats');
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText(`Delete “Pay the rent ${run}”? It repeats, so this ends the repeat.`);
+  await expect(prompt(page).getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeFocused();
+
+  // In the project's own question too.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Delete');
+  await expect(prompt(page)).toContainText(`Delete “${flat}” and 2 tasks in it? 1 repeat will end.`);
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Delete');
+  await expect(prompt(page).getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect.poll(async () => server.task(rent)).toBeNull();
+});

@@ -68,22 +68,27 @@ export async function reopen(task: { id: string }, agreed: Agreed = {}): Promise
   };
 }
 
-/** Deletes a task, first asking when there is anything beneath it, which is deleted with it. */
+const ending = (repeating: number) => (repeating === 0 ? '' : ` ${count(repeating, 'repeat')} will end.`);
+
+/** Deletes a task, first asking when there is anything beneath it, which goes too, or it would end a repeat. */
 export async function remove(task: { id: string; title: string }, confirmed = false): Promise<Question | null> {
-  const beneath = await deleteTask(task.id, confirmed);
-  if (beneath === null) return null;
+  const going = await deleteTask(task.id, confirmed);
+  if (!going) return null;
+  const alone = going.tasks === 0;
   return {
-    message: `Delete “${task.title}” and ${count(beneath, 'task')} beneath it?`,
-    choices: [{ label: 'Delete all', run: () => remove(task, true) }],
+    message: alone
+      ? `Delete “${task.title}”? It repeats, so this ends the repeat.`
+      : `Delete “${task.title}” and ${count(going.tasks, 'task')} beneath it?${ending(going.repeating)}`,
+    choices: [{ label: alone ? 'Delete' : 'Delete all', run: () => remove(task, true) }],
   };
 }
 
 /** Deletes a project or single-action list, first asking when it has any tasks, which are deleted with it. */
 export async function removeProject(project: { id: string; name: string }, confirmed = false): Promise<Question | null> {
-  const tasks = await deleteProject(project.id, confirmed);
-  if (tasks === null) return null;
+  const going = await deleteProject(project.id, confirmed);
+  if (!going) return null;
   return {
-    message: `Delete “${project.name}” and ${count(tasks, 'task')} in it?`,
+    message: `Delete “${project.name}” and ${count(going.tasks, 'task')} in it?${ending(going.repeating)}`,
     choices: [{ label: 'Delete all', run: () => removeProject(project, true) }],
   };
 }

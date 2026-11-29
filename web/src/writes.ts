@@ -126,25 +126,37 @@ export function dropTask(taskId: string, how?: 'skip' | 'completely'): Promise<b
   });
 }
 
+/** What a deletion would take with it that the user might not expect. */
+export interface Going {
+  /** Tasks deleted besides the item asked for. */
+  tasks: number;
+  /** How many of those going, a task asked for included, have a repeat that would end. */
+  repeating: number;
+}
+
+/** Selects `repeats`: whether a task's repeat is still running, so that deleting the task ends it. */
+const repeatsColumn = '(repeat_mode IS NOT NULL AND completed_at IS NULL AND dropped_at IS NULL) AS repeats';
+
 /**
- * Deletes a task and everything beneath it, in one operation. With anything beneath and no `confirmed`, nothing is
- * written and this says how many tasks there are.
+ * Deletes a task and everything beneath it, in one operation. With anything beneath or a repeat to end, and no
+ * `confirmed`, nothing is written and this says what would go.
  */
-export function deleteTask(taskId: string, confirmed = false): Promise<number | null> {
+export function deleteTask(taskId: string, confirmed = false): Promise<Going | null> {
   const metadata = operationMetadata(OperationName.deleteTask);
   const deletedAt = new Date().toISOString();
   return db.writeTransaction(async (tx) => {
-    const beneath = await tx.getAll<{ id: string }>(
+    const rows = await tx.getAll<{ id: string; repeats: number | null }>(
       `WITH RECURSIVE beneath(id) AS (
          SELECT id FROM tasks WHERE parent_id = ? AND deleted_at IS NULL
          UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id WHERE t.deleted_at IS NULL
        )
-       SELECT id FROM beneath WHERE id != ?`,
+       SELECT id, ${repeatsColumn} FROM tasks WHERE id = ? OR id IN (SELECT id FROM beneath)`,
       [taskId, taskId],
     );
-    if (beneath.length > 0 && !confirmed) return beneath.length;
+    const going = { tasks: rows.filter((t) => t.id !== taskId).length, repeating: rows.filter((t) => t.repeats).length };
+    if ((going.tasks > 0 || going.repeating > 0) && !confirmed) return going;
     // The task itself comes first: the server reads the operation from it.
-    for (const id of [taskId, ...beneath.map((t) => t.id)]) {
+    for (const id of [taskId, ...rows.map((t) => t.id).filter((id) => id !== taskId)]) {
       await tx.execute('UPDATE tasks SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, id]);
     }
     return null;
@@ -439,14 +451,14 @@ async function reopenProjectIn(tx: Transaction, projectId: string) {
 
 /**
  * Deletes a project or single-action list and every task in it, in one operation. With any tasks and no `confirmed`,
- * nothing is written and this says how many there are.
+ * nothing is written and this says what would go.
  */
-export function deleteProject(projectId: string, confirmed = false): Promise<number | null> {
+export function deleteProject(projectId: string, confirmed = false): Promise<Going | null> {
   const metadata = operationMetadata(OperationName.deleteProject);
   const deletedAt = new Date().toISOString();
   return db.writeTransaction(async (tx) => {
-    const tasks = await tx.getAll<{ id: string }>('SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL', [projectId]);
-    if (tasks.length > 0 && !confirmed) return tasks.length;
+    const tasks = await tx.getAll<{ id: string; repeats: number | null }>(`SELECT id, ${repeatsColumn} FROM tasks WHERE project_id = ? AND deleted_at IS NULL`, [projectId]);
+    if (tasks.length > 0 && !confirmed) return { tasks: tasks.length, repeating: tasks.filter((t) => t.repeats).length };
     // The project comes first: the server reads the operation from it.
     await tx.execute('UPDATE projects SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, projectId]);
     for (const { id } of tasks) await tx.execute('UPDATE tasks SET deleted_at = ?, _metadata = ? WHERE id = ?', [deletedAt, metadata, id]);
