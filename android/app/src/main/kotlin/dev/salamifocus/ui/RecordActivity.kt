@@ -65,7 +65,9 @@ class RecordActivity : ComponentActivity() {
     }
 
     // Only for the notification that can stop a recording; it records either way.
-    private val notifications = registerForActivityResult(RequestPermission()) {}
+    private val notifications = registerForActivityResult(RequestPermission()) { granted ->
+        if (granted) RecordingService.showNotification(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

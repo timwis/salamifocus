@@ -58,6 +58,7 @@ class RecordingService : Service() {
     private var stop: CompletableDeferred<String?>? = null
     private var recording: Job? = null
     private var stoppedFromNotification = false
+    private var startedAt = 0L
     private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -67,6 +68,13 @@ class RecordingService : Service() {
         if (intent?.action == ACTION_STOP) {
             stoppedFromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
             stop?.complete(null) ?: stopSelf(startId)
+        } else if (intent?.action == ACTION_SHOW) {
+            // The notification is dropped if posted before the app may show it, so it is posted again.
+            if (stop?.isCompleted == false) {
+                notifications.notify(ONGOING, ongoingNotification())
+            } else if (recording?.isActive != true) {
+                stopSelf(startId)
+            }
         } else if (stop?.isCompleted != false) {
             start()
         }
@@ -87,6 +95,7 @@ class RecordingService : Service() {
                 enableVibration(false)
             },
         )
+        startedAt = System.currentTimeMillis()
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 startForeground(ONGOING, ongoingNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -208,6 +217,8 @@ class RecordingService : Service() {
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle("Recording a voice capture")
             .setOngoing(true)
+            .setWhen(startedAt)
+            .setShowWhen(true)
             .setUsesChronometer(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
@@ -236,6 +247,7 @@ class RecordingService : Service() {
         const val RESULT = 2
         private const val CHANNEL = "voice-capture"
         private const val ACTION_STOP = "dev.salamifocus.STOP_RECORDING"
+        private const val ACTION_SHOW = "dev.salamifocus.SHOW_RECORDING"
         private const val EXTRA_FROM_NOTIFICATION = "from_notification"
 
         /** Starts recording, unless already doing so. The app must be on screen and allowed to use the microphone. */
@@ -244,6 +256,11 @@ class RecordingService : Service() {
             // Replaces the last recording's outcome straight away.
             if (app.recordingState.value !is RecordingState.Recording) app.recordingState.value = RecordingState.Starting
             context.startForegroundService(Intent(context, RecordingService::class.java))
+        }
+
+        /** Posts the notification of the recording in progress, once the app is allowed to. */
+        fun showNotification(context: Context) {
+            context.startService(Intent(context, RecordingService::class.java).setAction(ACTION_SHOW))
         }
 
         fun stop(context: Context) {
