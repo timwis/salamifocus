@@ -1,6 +1,6 @@
 import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleProblem } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import type { Mutations } from './mutations.ts';
+import type { Mutations, Row } from './mutations.ts';
 import { organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
@@ -192,14 +192,53 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
     await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
-    // Completed on two devices: the first completion stands, and creates the one next occurrence.
-    if (task.completed_at !== null) return;
+    // Completed on two devices (or dropped on the other): the first stands, and creates the one next occurrence.
+    if (task.completed_at !== null || task.dropped_at !== null) return;
     const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
-    for (const t of beneathOf(taskId, tasks)) {
+    for (const t of beneathOf(taskId, tasks, (t) => t.dropped_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
     }
     await mutations.update('task', taskId, { completed_at: completedAt });
     await createSuccessor(mutations, task, completedAt);
+  },
+};
+
+export interface DropTaskArgs {
+  taskId: string;
+  droppedAt: string;
+}
+
+const parseDrop = (input: unknown, now: string): DropTaskArgs => {
+  const a = args.record(input);
+  return { taskId: args.uuid(a, 'taskId'), droppedAt: args.timestamp(a, 'droppedAt', now) };
+};
+
+/** Marks a task dropped, unless it is already finished or dropped, and says whether it did. */
+async function markDropped(mutations: Mutations, { taskId, droppedAt }: DropTaskArgs): Promise<Row | null> {
+  await mutations.lock('task-hierarchy');
+  const task = await mutations.read('task', taskId);
+  if (!task) throw new Rejection('not_found', 'That task no longer exists.');
+  if (task.completed_at !== null || task.dropped_at !== null) return null;
+  await mutations.update('task', taskId, { dropped_at: droppedAt });
+  return task;
+}
+
+/** Drops a task: decided against, without being done. The tasks beneath it count as dropped with it, and a repeat ends. */
+export const dropTask: OperationDefinition<DropTaskArgs> = {
+  name: OperationName.dropTask,
+  parse: parseDrop,
+  async apply(mutations, input) {
+    await markDropped(mutations, input);
+  },
+};
+
+/** Drops one occurrence of a repeating task and creates the next, as completing it would. */
+export const skipTask: OperationDefinition<DropTaskArgs> = {
+  name: OperationName.skipTask,
+  parse: parseDrop,
+  async apply(mutations, input) {
+    const task = await markDropped(mutations, input);
+    if (task) await createSuccessor(mutations, task, input.droppedAt);
   },
 };
 
@@ -208,10 +247,10 @@ export interface ReopenTaskArgs {
 }
 
 /**
- * Marks a completed task unfinished again, and with it any completed task it is beneath, since a task cannot be
- * done while one of its prerequisites is not. Each completion stays in its task's history. A reopened repeating
- * task's next occurrence is taken away if nothing has been done to it since; otherwise both are kept (a client
- * asks the user first).
+ * Marks a completed or dropped task unfinished again, and with it any completed or dropped task it is beneath, since
+ * a task cannot be done while one of its prerequisites is not, or inside something dropped. The tasks beneath it stay
+ * as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
+ * if nothing has been done to it since; otherwise both are kept (a client asks the user first).
  */
 export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
   name: OperationName.reopenTask,
@@ -220,25 +259,25 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     return { taskId: args.uuid(a, 'taskId') };
   },
   async apply(mutations, { taskId }) {
+    await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
-    // Reopened on two devices: the first reopening stands.
-    if (task.completed_at === null) return;
-    // It, and the completed tasks it is beneath, which cannot be done without it.
-    const reopened = [task];
+    const chain = [task];
     const seen = new Set([taskId]);
     for (let parentId = task.parent_id as string | null; parentId !== null && !seen.has(parentId); ) {
       seen.add(parentId);
       const parent = await mutations.read('task', parentId);
       if (!parent) break;
-      if (parent.completed_at !== null) reopened.push(parent);
+      chain.push(parent);
       parentId = parent.parent_id as string | null;
     }
+    // Nothing left to reopen when another device has done it already.
+    const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     // Each next occurrence is compared with what its completion made before any is taken away, as the client does,
     // since taking one away changes what the tasks above it would have copied.
     const removed = [];
     for (const t of reopened) removed.push(...(await untouchedSuccessor(mutations, t)));
-    for (const t of reopened) await mutations.update('task', t.id as string, { completed_at: null });
+    for (const t of reopened) await mutations.update('task', t.id as string, { completed_at: null, dropped_at: null });
     await removeTasks(mutations, removed);
   },
 };
@@ -361,7 +400,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, captureVoice, renameTask, createTask, editTaskNote, completeTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

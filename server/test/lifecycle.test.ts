@@ -80,3 +80,150 @@ describe('completing a task with unfinished tasks beneath it', () => {
     assert.deepEqual(await titles(id), ['Visit the allotment', 'Weed the beds']);
   });
 });
+
+const drop = (taskId: string, droppedAt = at) => perform(OperationName.dropTask, { taskId, droppedAt });
+const reopen = (taskId: string) => perform(OperationName.reopenTask, { taskId });
+const state = async (taskId: string) => {
+  const task = await h.application.task(taskId);
+  return task && { droppedAt: task.droppedAt, completedAt: task.completedAt, unavailable: task.unavailable };
+};
+
+describe('dropping a task', () => {
+  it('counts what is beneath it as dropped too, and restoring it brings everything back as it was', async () => {
+    const id = await project('Garden party');
+    const marquee = await addTask(id, 'Hire a marquee');
+    const quotes = await addTask(id, 'Get quotes', marquee);
+    const measure = await addTask(id, 'Measure the lawn', marquee, 'a1');
+    await perform(OperationName.completeTask, { taskId: measure, completedAt: '2026-11-13T12:00:00.000Z' });
+    const invite = await addTask(id, 'Send invitations', null, 'a1');
+
+    assert.equal(await drop(marquee), 'applied');
+
+    assert.deepEqual(await state(marquee), { droppedAt: at, completedAt: null, unavailable: ['dropped'] });
+    assert.deepEqual(await state(quotes), { droppedAt: at, completedAt: null, unavailable: ['dropped'] });
+    assert.deepEqual((await state(measure))?.unavailable, ['completed']);
+    assert.deepEqual(await titles(id), ['Send invitations']);
+    assert.deepEqual(await titles(id, 'everything'), ['Hire a marquee', 'Get quotes', 'Measure the lawn', 'Send invitations']);
+    // Only the dropped task itself changed.
+    assert.equal((await h.application.history(quotes)).length, 1);
+    assert.equal((await h.application.history(marquee)).at(-1)?.operation, 'drop_task');
+
+    assert.equal(await reopen(marquee), 'applied');
+
+    assert.deepEqual(await state(quotes), { droppedAt: null, completedAt: null, unavailable: [] });
+    assert.equal(await completedAt(measure), '2026-11-13T12:00:00.000Z');
+    assert.equal(await completedAt(invite), null);
+  });
+
+  it('stops a dropped task beneath a parent from blocking it', async () => {
+    const id = await project('Loft');
+    const board = await addTask(id, 'Board the loft');
+    const ladder = await addTask(id, 'Fit a ladder', board);
+    assert.deepEqual((await state(board))?.unavailable, ['blocked']);
+
+    await drop(ladder);
+
+    assert.deepEqual((await state(board))?.unavailable, []);
+    // Completing the parent leaves what was dropped beneath it as it is.
+    await perform(OperationName.completeTask, { taskId: board, completedAt: at });
+    assert.deepEqual((await state(ladder))?.unavailable, ['dropped']);
+  });
+
+  it('restoring a task inside something dropped restores that too', async () => {
+    const id = await project('Shed');
+    const build = await addTask(id, 'Build a shed');
+    const base = await addTask(id, 'Lay the base', build);
+    await drop(base);
+    await drop(build);
+
+    assert.equal(await reopen(base), 'applied');
+
+    assert.deepEqual([(await state(base))?.droppedAt, (await state(build))?.droppedAt], [null, null]);
+  });
+
+  it('leaves a completed task completed, and refuses to put new work beneath a dropped one', async () => {
+    const id = await project('Porch');
+    const paint = await addTask(id, 'Paint the porch');
+    const done = await addTask(id, 'Sweep the porch', null, 'a1');
+    await perform(OperationName.completeTask, { taskId: done, completedAt: at });
+    assert.equal(await drop(done), 'applied');
+    assert.deepEqual((await state(done))?.unavailable, ['completed']);
+
+    await drop(paint);
+    assert.equal(await perform(OperationName.completeTask, { taskId: paint, completedAt: at }), 'applied');
+    assert.equal(await completedAt(paint), null);
+    const child = { taskId: crypto.randomUUID(), projectId: id, parentId: paint, title: 'Buy brushes', position: 'a0', createdAt: at };
+    assert.equal(await perform(OperationName.createTask, child), 'parent_dropped');
+    assert.equal(await drop(crypto.randomUUID()), 'not_found');
+  });
+
+  it('takes a dropped task out of the Inbox and its tags', async () => {
+    const taskId = crypto.randomUUID();
+    const tagId = crypto.randomUUID();
+    await perform(OperationName.createTag, { tagId, name: 'Someday', parentId: null, position: 'a0' });
+    await perform(OperationName.createTask, { taskId, projectId: null, title: 'Learn the oboe', position: null, createdAt: at, tags: [{ taskTagId: crypto.randomUUID(), tagId }] });
+
+    await drop(taskId);
+
+    assert.equal((await h.application.inbox()).some((entry) => entry.id === taskId), false);
+    assert.deepEqual(await h.application.tagged(tagId), []);
+    assert.deepEqual((await h.application.tagged(tagId, 'everything'))[0]?.tasks.map((t) => [t.id, t.droppedAt]), [[taskId, at]]);
+  });
+});
+
+describe('dropping a repeating task', () => {
+  const skip = (taskId: string) => perform(OperationName.skipTask, { taskId, droppedAt: at });
+
+  it('skips the occurrence, creating the next, or drops it completely', async () => {
+    const id = await project('Chores');
+    const windows = await addTask(id, 'Clean the windows');
+    const gutters = await addTask(id, 'Clear the gutters', null, 'a1');
+    await repeating(windows);
+    await repeating(gutters);
+
+    assert.equal(await skip(windows), 'applied');
+    assert.equal(await drop(gutters), 'applied');
+
+    assert.deepEqual((await state(windows))?.unavailable, ['dropped']);
+    assert.notEqual(await h.application.task(await successorId(windows)), null);
+    assert.equal(await h.application.task(await successorId(gutters)), null);
+  });
+
+  it('takes the untouched next occurrence away when a skipped one is restored', async () => {
+    const id = await project('Chores');
+    const mow = await addTask(id, 'Mow the lawn');
+    await repeating(mow);
+    await skip(mow);
+
+    await reopen(mow);
+
+    assert.equal(await h.application.task(await successorId(mow)), null);
+    assert.deepEqual(await titles(id), ['Mow the lawn']);
+  });
+
+  it('keeps both when the next occurrence has itself been dropped since', async () => {
+    const id = await project('Chores');
+    const oil = await addTask(id, 'Oil the gate');
+    await repeating(oil);
+    await skip(oil);
+    await drop(await successorId(oil));
+
+    await reopen(oil);
+
+    assert.notEqual(await h.application.task(await successorId(oil)), null);
+  });
+
+  it('copies nothing dropped beneath a repeating task into its next occurrence', async () => {
+    const id = await project('Monthly review');
+    const review = await addTask(id, 'Do the monthly review');
+    await addTask(id, 'Check the budget', review);
+    const paper = await addTask(id, 'Sort the paperwork', review, 'a1');
+    await addTask(id, 'Buy folders', paper);
+    await repeating(review);
+    await drop(paper);
+
+    await perform(OperationName.completeTask, { taskId: review, completedAt: at });
+
+    assert.deepEqual(await titles(id), ['Do the monthly review', 'Check the budget']);
+  });
+});

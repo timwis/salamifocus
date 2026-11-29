@@ -14,7 +14,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
-import { complete, reopen, type Question } from '../lifecycle.ts';
+import { complete, drop, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
@@ -80,6 +80,11 @@ const parentOf = (task: OutlineTask) => task.parentId ?? null;
 
 const toggleFlag = (task: OutlineTask) => toggleTaskFlag(task.id);
 const depthOf = (task: OutlineTask) => task.depth ?? 1;
+const isDone = (task: OutlineTask) => Boolean(task.completedAt);
+/** Dropped, itself or with something it is in; a completed task is shown as completed instead. */
+const isDropped = (task: OutlineTask) => !isDone(task) && Boolean(task.droppedAt);
+/** Completed or dropped: nothing more to do, and nothing new goes beneath it. */
+const isClosed = (task: OutlineTask) => isDone(task) || isDropped(task);
 const siblingsOf = (group: OutlineGroup, parentId: string | null) => group.tasks.filter((t) => parentOf(t) === parentId);
 const childrenOf = (group: OutlineGroup, task: OutlineTask) => siblingsOf(group, task.id);
 
@@ -185,8 +190,11 @@ export function Outline({
   const prompt = (rowKey: string) =>
     asking?.rowKey === rowKey && <Prompt question={asking.question} onAnswer={answer} onLeave={() => setAsking(null)} />;
 
-  /** Completes an unfinished task, or marks a completed one (shown under Everything) unfinished again. */
-  const toggleCompletion = (key: string, task: OutlineTask) => act(key, task.completedAt ? reopen(task) : complete(task));
+  /** Completes an unfinished task, or brings back a completed or dropped one (shown under Everything). */
+  const toggleCompletion = (key: string, task: OutlineTask) => act(key, isClosed(task) ? reopen(task) : complete(task));
+
+  /** Drops a task, or restores a dropped one. A completed task is left as it is. */
+  const toggleDrop = (key: string, task: OutlineTask) => (isDone(task) ? undefined : act(key, isDropped(task) ? reopen(task) : drop(task)));
 
   function focusRow(index: number) {
     const row = rows[Math.max(0, Math.min(index, rows.length - 1))];
@@ -204,7 +212,11 @@ export function Outline({
       setEditing({ mode: 'draft', groupId: group.id, parentId: null, depth: 1, after: null, before: first?.position ?? null, returnTo: focused.key });
     } else {
       // A new task goes after the current one and its children, beneath the same parent.
-      const { task } = focused;
+      // Nothing new goes beneath a finished or dropped task, so it goes beside the outermost of those it is in.
+      let task = focused.task;
+      for (let above = group.tasks.find((t) => t.id === parentOf(task)); above && isClosed(above); above = group.tasks.find((t) => t.id === parentOf(task))) {
+        task = above;
+      }
       const after = task.position;
       const parentId = parentOf(task);
       // Skip siblings sharing this position (two offline devices can create them) so there is room between the bounds.
@@ -273,7 +285,7 @@ export function Outline({
     if (!row) return;
     const siblings = siblingsOf(row.group, parentOf(row.task));
     const above = siblings[siblings.findIndex((t) => t.id === row.task.id) - 1];
-    if (!above) return;
+    if (!above || isClosed(above)) return;
     const children = childrenOf(row.group, above);
     void nestTask(row.task.id, above.id, positionAt(children, children.length));
   }
@@ -312,6 +324,9 @@ export function Outline({
       case ' ':
         if (focused?.kind !== 'task') return;
         return handled(), void toggleCompletion(focused.key, focused.task);
+      case 'd':
+        if (focused?.kind !== 'task') return;
+        return handled(), void toggleDrop(focused.key, focused.task);
       case 'f':
         if (focused?.kind !== 'task') return;
         return handled(), void toggleFlag(focused.task);
@@ -376,6 +391,7 @@ export function Outline({
             const chips = tagsInOrder(tags, tagIds);
             const unavailable = taskUnavailability(task, now);
             const completed = task.completedAt ?? null;
+            const dropped = isDropped(task) ? task.droppedAt! : null;
             const blocked = unavailable.includes(Unavailable.blocked);
             // Under a project's own heading, that heading says it is paused.
             const paused = unavailable.includes(Unavailable.paused) && !group.project;
@@ -388,7 +404,7 @@ export function Outline({
               <li
                 key={key}
                 data-key={key}
-                className={completed ? 'task-row completed' : 'task-row'}
+                className={completed ? 'task-row completed' : dropped ? 'task-row dropped' : 'task-row'}
                 aria-level={group.ordered ? depthOf(task) : undefined}
                 style={indentBy(depthOf(task))}
                 tabIndex={isCurrent ? 0 : -1}
@@ -400,8 +416,8 @@ export function Outline({
                 <button
                   type="button"
                   tabIndex={-1}
-                  className={completed ? 'check done' : 'check'}
-                  aria-label={completed ? `Mark ${task.title} unfinished` : `Complete ${task.title}`}
+                  className={completed ? 'check done' : dropped ? 'check dropped' : 'check'}
+                  aria-label={completed ? `Mark ${task.title} unfinished` : dropped ? `Restore ${task.title}` : `Complete ${task.title}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     void toggleCompletion(key, task);
@@ -424,9 +440,10 @@ export function Outline({
                       >
                         {task.title}
                       </button>
-                      {(chips.length > 0 || task.projectName || completed || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
+                      {(chips.length > 0 || task.projectName || completed || dropped || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
                         <span className="task-meta">
                           {completed && <span className="completion">Completed {describeMoment(completed, now)}</span>}
+                          {dropped && <span className="completion">Dropped {describeMoment(dropped, now)}</span>}
                           {blocked && (
                             <span className="availability" title="Waiting on an unfinished task beneath it">
                               Blocked
@@ -444,7 +461,7 @@ export function Outline({
                           {pastDefer && <span className="task-date">Deferred until {dateOf('defer', pastDefer)}</span>}
                           {task.dueBy && (
                             <span
-                              className={!completed && isOverdue(task.dueBy, now) ? 'task-date overdue' : 'task-date'}
+                              className={!completed && !dropped && isOverdue(task.dueBy, now) ? 'task-date overdue' : 'task-date'}
                               title={task.dueBy === task.dueAt ? undefined : 'Due with a task it is beneath, or its project'}
                             >
                               Due {dateOf('due', task.dueBy)}

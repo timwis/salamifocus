@@ -1,5 +1,5 @@
 import { useQuery } from '@powersync/react';
-import { dayIn, forecastHeading, forecastView, ForecastSectionId, type ForecastDates } from '@salamifocus/domain';
+import { dayIn, forecastHeading, forecastView, ForecastSectionId, openCondition, type ForecastDates } from '@salamifocus/domain';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNow } from '../clock.ts';
 import { Outline, type OutlineGroup, type Relocate } from '../outline/Outline.tsx';
@@ -41,7 +41,7 @@ export function ForecastPerspective() {
     `SELECT * FROM (
        SELECT t.id, t.title, t.note, t.position, t.created_at, t.project_id, p.name AS project_name, ${taskStateColumns}
        FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
-       WHERE t.completed_at IS NULL
+       WHERE ${openCondition}
      ) WHERE "deferredUntil" IS NOT NULL OR "dueBy" IS NOT NULL OR id = ?
      ORDER BY created_at, id`,
     [held?.id ?? null],

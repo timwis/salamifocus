@@ -33,13 +33,13 @@ test('a pruned outline keeps its order, with each task beneath its nearest kept 
 const now = new Date('2026-11-16T09:00:00.000Z');
 
 test('a task waits only on its own unfinished children', () => {
-  assert.deepEqual(unavailability({ completedAt: null, unfinishedChildren: 1, deferredUntil: null, projectStatus: null }, now), ['blocked']);
-  assert.deepEqual(unavailability({ completedAt: null, unfinishedChildren: 0, deferredUntil: null, projectStatus: null }, now), []);
-  assert.deepEqual(unavailability({ completedAt: '2026-11-13T09:00:00.000Z', unfinishedChildren: 1, deferredUntil: null, projectStatus: null }, now), ['completed']);
+  assert.deepEqual(unavailability({ completedAt: null, droppedAt: null, unfinishedChildren: 1, deferredUntil: null, projectStatus: null }, now), ['blocked']);
+  assert.deepEqual(unavailability({ completedAt: null, droppedAt: null, unfinishedChildren: 0, deferredUntil: null, projectStatus: null }, now), []);
+  assert.deepEqual(unavailability({ completedAt: '2026-11-13T09:00:00.000Z', droppedAt: null, unfinishedChildren: 1, deferredUntil: null, projectStatus: null }, now), ['completed']);
 });
 
 test('a deferred task is unavailable until the clock reaches its defer date', () => {
-  const task = (deferredUntil: string) => ({ completedAt: null, unfinishedChildren: 1, deferredUntil, projectStatus: 'active' });
+  const task = (deferredUntil: string) => ({ completedAt: null, droppedAt: null, unfinishedChildren: 1, deferredUntil, projectStatus: 'active' });
   assert.deepEqual(unavailability(task('2026-11-16T09:00:00.001Z'), now), ['blocked', 'deferred']);
   assert.deepEqual(unavailability(task('2026-11-16T09:00:00.000Z'), now), ['blocked']);
   // As PowerSync syncs timestamps, with microseconds.
@@ -47,8 +47,14 @@ test('a deferred task is unavailable until the clock reaches its defer date', ()
 });
 
 test('a task in a paused project is unavailable, alongside any other reason, until it is completed', () => {
-  const task = (unfinishedChildren: number, completedAt: string | null = null) => ({ completedAt, unfinishedChildren, deferredUntil: null, projectStatus: 'paused' });
+  const task = (unfinishedChildren: number, completedAt: string | null = null) => ({ completedAt, droppedAt: null, unfinishedChildren, deferredUntil: null, projectStatus: 'paused' });
   assert.deepEqual(unavailability(task(0), now), ['paused']);
   assert.deepEqual(unavailability(task(1), now), ['blocked', 'paused']);
   assert.deepEqual(unavailability(task(0, '2026-11-13T09:00:00.000Z'), now), ['completed']);
+});
+
+test('a dropped task is unavailable for that alone, unless it was completed', () => {
+  const task = (completedAt: string | null) => ({ completedAt, droppedAt: '2026-11-13T09:00:00.000Z', unfinishedChildren: 1, deferredUntil: null, projectStatus: 'paused' });
+  assert.deepEqual(unavailability(task(null), now), ['dropped']);
+  assert.deepEqual(unavailability(task('2026-11-12T09:00:00.000Z'), now), ['completed']);
 });

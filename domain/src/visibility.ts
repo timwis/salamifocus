@@ -1,4 +1,4 @@
-import type { Unavailable } from './availability.ts';
+import { openCondition, type Unavailable } from './availability.ts';
 
 // How much of the system a view shows. Projects, Tags, Flagged and Agendas let
 // the user choose; Flagged defaults to Available and the others to Remaining.
@@ -6,9 +6,9 @@ import type { Unavailable } from './availability.ts';
 export const Visibility = {
   /** Only tasks that can be worked on now. */
   available: 'available',
-  /** Every unfinished task, whatever holds it back. */
+  /** Every unfinished task not dropped, whatever holds it back. */
   remaining: 'remaining',
-  /** Completed tasks as well. */
+  /** Completed and dropped tasks as well. */
   everything: 'everything',
 } as const;
 
@@ -23,9 +23,9 @@ export function isVisibility(value: unknown): value is Visibility {
 /** Whether a task, unavailable for these reasons (see `unavailability`), is shown under a visibility. */
 export function shownUnder(visibility: Visibility, unavailable: readonly Unavailable[]): boolean {
   if (visibility === Visibility.available) return unavailable.length === 0;
-  if (visibility === Visibility.remaining) return !unavailable.includes('completed');
+  if (visibility === Visibility.remaining) return !unavailable.includes('completed') && !unavailable.includes('dropped');
   return true;
 }
 
-/** SQL limiting tasks (aliased `t`) to unfinished ones, except under Everything, which shows completed tasks too. */
-export const visibilityCondition = (visibility: Visibility): string => (visibility === Visibility.everything ? 'TRUE' : 't.completed_at IS NULL');
+/** SQL limiting tasks (aliased `t`) to work still to do, except under Everything, which shows the rest too. */
+export const visibilityCondition = (visibility: Visibility): string => (visibility === Visibility.everything ? 'TRUE' : openCondition);

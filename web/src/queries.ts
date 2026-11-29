@@ -1,16 +1,18 @@
-import { deferredUntilColumn, dueByColumn, projectStatusColumn, unavailability, type RepeatMode, type Unavailable } from '@salamifocus/domain';
+import { deferredUntilColumn, droppedAtColumn, dueByColumn, projectStatusColumn, unavailability, type RepeatMode, type Unavailable } from '@salamifocus/domain';
 
 /**
- * Selects how many of a task's children (the task aliased `t`) are unfinished, as `unfinishedChildren`,
+ * Selects how many of a task's children (the task aliased `t`) are still to do, as `unfinishedChildren`,
  * which `unavailability` needs. The server's queries count them the same way, in server/src/application/index.ts.
  */
 const unfinishedChildrenColumn =
-  '(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL) AS "unfinishedChildren"';
+  '(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL) AS "unfinishedChildren"';
 
 /** What a task row (aliased `t`) needs to show its availability and dates. */
 export interface TaskState {
   /** When the task was completed, or null while it is unfinished. */
   completedAt: string | null;
+  /** When it was dropped, itself or with something it is in, or null. */
+  droppedAt: string | null;
   unfinishedChildren: number;
   /** The latest defer date among the task, the unfinished tasks it is beneath and its project. */
   deferredUntil: string | null;
@@ -33,13 +35,14 @@ export interface TaskState {
 }
 
 /** Selects a task's `TaskState`. */
-export const taskStateColumns = `t.completed_at AS "completedAt", ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged, t.repeat_mode AS "repeatMode", t.repeat_time_zone AS "repeatTimeZone", t.repeat_day AS "repeatDay"`;
+export const taskStateColumns = `t.completed_at AS "completedAt", ${droppedAtColumn}, ${unfinishedChildrenColumn}, ${deferredUntilColumn}, t.defer_until AS "deferUntil", ${dueByColumn}, t.due_at AS "dueAt", ${projectStatusColumn}, t.flagged, t.repeat_mode AS "repeatMode", t.repeat_time_zone AS "repeatTimeZone", t.repeat_day AS "repeatDay"`;
 
 /** Why a task cannot be worked on at `now`, from its `TaskState`. */
 export function taskUnavailability(task: Partial<TaskState>, now: Date): Unavailable[] {
   return unavailability(
     {
       completedAt: task.completedAt ?? null,
+      droppedAt: task.droppedAt ?? null,
       unfinishedChildren: task.unfinishedChildren ?? 0,
       deferredUntil: task.deferredUntil ?? null,
       projectStatus: task.projectStatus ?? null,

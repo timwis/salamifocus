@@ -38,6 +38,8 @@ export interface TaskView {
   /** The task this one is a prerequisite of. */
   parentId: string | null;
   completedAt: string | null;
+  /** When it was dropped, itself or with something it is in, or null. */
+  droppedAt: string | null;
   /** When the task itself is deferred until, or null. Tasks it is beneath can defer it too (see `unavailable`). */
   deferUntil: string | null;
   /** The task's own due date, or null. It never changes availability. */
@@ -64,7 +66,7 @@ export interface TagView {
 
 export interface TagOutline {
   tag: TagView;
-  tasks: { id: string; title: string; note: string; projectId: string | null; completedAt: string | null; deferUntil: string | null; dueAt: string | null; dueBy: string | null; flagged: boolean; tagIds: string[]; unavailable: Unavailable[] }[];
+  tasks: { id: string; title: string; note: string; projectId: string | null; completedAt: string | null; droppedAt: string | null; deferUntil: string | null; dueAt: string | null; dueBy: string | null; flagged: boolean; tagIds: string[]; unavailable: Unavailable[] }[];
 }
 
 /** A task in the Flagged perspective, with the project it is in. */
@@ -75,6 +77,7 @@ export interface FlaggedTask {
   projectId: string | null;
   projectName: string | null;
   completedAt: string | null;
+  droppedAt: string | null;
   deferUntil: string | null;
   dueAt: string | null;
   dueBy: string | null;
@@ -83,7 +86,7 @@ export interface FlaggedTask {
 }
 
 /** A task in the Forecast perspective, with the project it is in. */
-export interface ForecastTask extends Omit<FlaggedTask, 'completedAt'> {
+export interface ForecastTask extends Omit<FlaggedTask, 'completedAt' | 'droppedAt'> {
   flagged: boolean;
   /** The latest defer date among the task, the unfinished tasks it is beneath and its project, which placed it under Deferred. */
   deferredUntil: string | null;
@@ -127,7 +130,7 @@ export interface ProjectOutline {
   /** The project's own defer and due dates; which its tasks inherit. */
   project: { id: string; name: string; kind: string; status: ProjectStatus; deferUntil: string | null; dueAt: string | null };
   /** In outline order, each followed by its children. `parentId` is the task it is shown beneath (null at the top level). */
-  tasks: { id: string; title: string; note: string; parentId: string | null; depth: number; completedAt: string | null; deferUntil: string | null; dueAt: string | null; dueBy: string | null; flagged: boolean; unavailable: Unavailable[] }[];
+  tasks: { id: string; title: string; note: string; parentId: string | null; depth: number; completedAt: string | null; droppedAt: string | null; deferUntil: string | null; dueAt: string | null; dueBy: string | null; flagged: boolean; unavailable: Unavailable[] }[];
 }
 
 export interface ChangeView {

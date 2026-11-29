@@ -38,8 +38,11 @@ val AppSchema = Schema(
                 Column.text("title"),
                 Column.text("created_at"),
                 Column.text("project_id"),
+                Column.text("parent_id"),
                 Column.text("completed_at"),
+                Column.text("dropped_at"),
             ),
+            indexes = listOf(Index("parent", listOf(IndexedColumn.ascending("parent_id")))),
             options = synced,
         ),
         Table(
@@ -87,6 +90,12 @@ data class InboxTask(val id: String, val title: String, val waitingToUpload: Boo
 private fun waitingToUploadSql(idExpression: String) =
     "$idExpression IN (SELECT json_extract(data, '\$.id') FROM ps_crud WHERE json_extract(data, '\$.type') = 'tasks')"
 
+// The drop date in effect for a task (aliased t): its own, or that of a task it is beneath. This repeats
+// droppedAt in domain/src/availability.ts.
+private const val DROPPED_AT =
+    "(WITH RECURSIVE up(id, parent_id, value) AS (SELECT t.id, t.parent_id, t.dropped_at " +
+        "UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id) SELECT min(value) FROM up)"
+
 class Tasks(private val db: PowerSyncDatabase) {
     /**
      * Saves typed text as a new Inbox task, keeping the text exactly as typed
@@ -132,14 +141,14 @@ class Tasks(private val db: PowerSyncDatabase) {
         }
 
     /**
-     * Unfinished tasks still lacking a project or a tag, newest first, so
+     * Unfinished tasks, not dropped, still lacking a project or a tag, newest first, so
      * fresh captures and their upload state are in view. This repeats the
      * Inbox rule in domain/src/inbox.ts.
      */
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
             "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id FROM tasks t " +
-                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.completed_at IS NULL " +
+                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
                 "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
                 "ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->

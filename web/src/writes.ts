@@ -61,7 +61,11 @@ export interface Inside {
 /** The unfinished tasks beneath a task, as the server works them out. */
 const openBeneath = (tx: Transaction, taskId: string) =>
   tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(
-    `WITH RECURSIVE beneath(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id)
+    // Nothing beneath a dropped task is still to do.
+    `WITH RECURSIVE beneath(id) AS (
+       SELECT id FROM tasks WHERE parent_id = ? AND dropped_at IS NULL
+       UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id WHERE t.dropped_at IS NULL
+     )
      SELECT id, repeat_mode FROM tasks WHERE id IN (SELECT id FROM beneath) AND id != ? AND completed_at IS NULL`,
     [taskId, taskId],
   );
@@ -102,34 +106,67 @@ export function setTaskRepeat(taskId: string, mode: RepeatMode | null) {
 }
 
 /**
- * Marks a completed task unfinished again, and any completed task it is beneath, as the server does. A reopened
- * repeating task's untouched next occurrence is taken away. If one has been changed since, nothing is written and
- * this says which task's it is, unless `keepChanged` says to reopen anyway and keep both.
+ * Drops a task, or with `how` drops one occurrence of a repeating task: 'skip' creates the next, 'completely' ends
+ * the repeat. A repeating task with no `how` is left alone and this answers true, so the user can be asked.
  */
-export function reopenTask(taskId: string, keepChanged = false): Promise<{ changed: null } | { changed: { taskId: string; title: string } }> {
+export function dropTask(taskId: string, how?: 'skip' | 'completely'): Promise<boolean> {
+  const metadata = operationMetadata(how === 'skip' ? OperationName.skipTask : OperationName.dropTask);
+  const droppedAt = new Date().toISOString();
+  return db.writeTransaction(async (tx) => {
+    const task = await tx.getOptional<{ repeat_mode: RepeatMode | null }>(
+      'SELECT repeat_mode FROM tasks WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL',
+      [taskId],
+    );
+    if (!task) return false;
+    if (task.repeat_mode && !how) return true;
+    await tx.execute('UPDATE tasks SET dropped_at = ?, _metadata = ? WHERE id = ?', [droppedAt, metadata, taskId]);
+    if (how === 'skip') await createSuccessor(tx, taskId, droppedAt, metadata);
+    return false;
+  });
+}
+
+/** What the user has agreed to, of what reopening a task may do beyond it. */
+export interface Agreed {
+  /** Keep a changed next occurrence alongside the reopened task. */
+  keepChanged?: boolean;
+  /** Restore what the task is in that has been dropped, which brings back everything inside it. */
+  restoreAbove?: boolean;
+}
+
+/**
+ * Marks a completed or dropped task unfinished again, and any completed or dropped task it is beneath, as the server
+ * does. A reopened repeating task's untouched next occurrence is taken away. Where the user has not agreed to what
+ * it would do (see `Agreed`), nothing is written and this says why.
+ */
+export function reopenTask(
+  taskId: string,
+  { keepChanged = false, restoreAbove = false }: Agreed = {},
+): Promise<{ changed: { taskId: string; title: string } } | { restores: string } | null> {
   const metadata = operationMetadata(OperationName.reopenTask);
   return db.writeTransaction(async (tx) => {
-    const above = await tx.getAll<{ id: string }>(
-      `WITH RECURSIVE up(id, parent_id) AS (SELECT id, parent_id FROM tasks WHERE id = ? UNION SELECT t.id, t.parent_id FROM tasks t JOIN up ON t.id = up.parent_id)
-       SELECT up.id FROM up JOIN tasks t ON t.id = up.id WHERE up.id != ? AND t.completed_at IS NOT NULL`,
-      [taskId, taskId],
-    );
-    const reopened = [taskId, ...above.map((t) => t.id)];
+    // The task, then each task above it, nearest first.
+    const chain: { id: string; title: string; parent_id: string | null; completed_at: string | null; dropped_at: string | null }[] = [];
+    for (let id: string | null = taskId; id !== null && !chain.some((t) => t.id === id); ) {
+      const row: (typeof chain)[number] | null = await tx.getOptional('SELECT id, title, parent_id, completed_at, dropped_at FROM tasks WHERE id = ?', [id]);
+      if (!row) break;
+      chain.push(row);
+      id = row.parent_id;
+    }
+    const dropped = chain.slice(1).findLast((t) => t.dropped_at !== null);
+    if (dropped && !restoreAbove) return { restores: dropped.title };
+    const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     const removed: string[] = [];
-    for (const id of reopened) {
+    for (const { id, title } of reopened) {
       const successor = await reopenedSuccessor(tx, id);
-      if (successor.kind === 'changed' && !keepChanged) {
-        const { title } = await tx.get<{ title: string }>('SELECT title FROM tasks WHERE id = ?', [id]);
-        return { changed: { taskId: id, title } };
-      }
+      if (successor.kind === 'changed' && !keepChanged) return { changed: { taskId: id, title } };
       if (successor.kind === 'untouched') removed.push(...successor.taskIds);
     }
-    for (const id of reopened) await tx.execute('UPDATE tasks SET completed_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
+    for (const { id } of reopened) await tx.execute('UPDATE tasks SET completed_at = NULL, dropped_at = NULL, _metadata = ? WHERE id = ?', [metadata, id]);
     for (const id of removed) {
       await tx.execute('UPDATE task_tags SET _deleted = TRUE, _metadata = ? WHERE task_id = ?', [metadata, id]);
       await tx.execute('UPDATE tasks SET _deleted = TRUE, _metadata = ? WHERE id = ?', [metadata, id]);
     }
-    return { changed: null };
+    return null;
   });
 }
 

@@ -1,4 +1,4 @@
-import { completeTask, reopenTask } from './writes.ts';
+import { completeTask, dropTask, reopenTask, type Agreed } from './writes.ts';
 
 // The actions that finish work or bring it back. Those that reach further than the one item pressed on ask first.
 
@@ -23,15 +23,37 @@ export async function complete(task: { id: string; title: string }, confirmed = 
   };
 }
 
-/** Marks a task unfinished again, asking first when a repeating task's changed next occurrence would stay too. */
-export async function reopen(task: { id: string }, keepChanged = false): Promise<Question | null> {
-  const { changed } = await reopenTask(task.id, keepChanged);
-  if (!changed) return null;
+/** Drops a task, first asking how when it repeats. */
+export async function drop(task: { id: string; title: string }, how?: 'skip' | 'completely'): Promise<Question | null> {
+  if (!(await dropTask(task.id, how))) return null;
+  return {
+    message: `“${task.title}” repeats. Skip just this occurrence, or drop it completely?`,
+    choices: [
+      { label: 'Skip this occurrence', run: () => drop(task, 'skip') },
+      { label: 'Drop completely', run: () => drop(task, 'completely') },
+    ],
+  };
+}
+
+/**
+ * Marks a completed or dropped task unfinished again, asking first when that would restore something dropped above
+ * it, or keep a repeating task's changed next occurrence as well.
+ */
+export async function reopen(task: { id: string }, agreed: Agreed = {}): Promise<Question | null> {
+  const result = await reopenTask(task.id, agreed);
+  if (!result) return null;
+  if ('restores' in result) {
+    return {
+      message: `“${result.restores}” above it was dropped. Restore that too, with everything dropped with it?`,
+      choices: [{ label: 'Restore', run: () => reopen(task, { ...agreed, restoreAbove: true }) }],
+    };
+  }
+  const { changed } = result;
   return {
     message:
       changed.taskId === task.id
         ? 'Its next occurrence has been changed since, so it will stay. Reopen this one as well?'
         : `This reopens “${changed.title}” too, whose next occurrence has been changed since, so it will stay. Reopen them as well?`,
-    choices: [{ label: 'Reopen and keep both', run: () => reopen(task, true) }],
+    choices: [{ label: 'Reopen and keep both', run: () => reopen(task, { ...agreed, keepChanged: true }) }],
   };
 }

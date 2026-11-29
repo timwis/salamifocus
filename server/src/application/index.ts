@@ -4,6 +4,7 @@ import {
   buildTagTree,
   buildTree,
   deferredUntilColumn,
+  droppedAtColumn,
   dueByColumn,
   flaggedCondition,
   forecastView,
@@ -60,9 +61,12 @@ export interface ApplicationOptions {
 
 export type Application = ReturnType<typeof createApplication>;
 
-/** How many of a task's children (aliased `t`) are unfinished, which is what makes it blocked. The web client counts them the same way, in web/src/queries.ts. */
+/** How many of a task's children (aliased `t`) are still to do, which is what makes it blocked. The web client counts them the same way, in web/src/queries.ts. */
 const unfinishedChildren = (sql: Sql) =>
-  sql`(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL)::int AS "unfinishedChildren"`;
+  sql`(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.completed_at IS NULL AND c.dropped_at IS NULL)::int AS "unfinishedChildren"`;
+
+/** The drop date in effect for a task (aliased `t`). */
+const droppedAt = (sql: Sql) => sql.unsafe(droppedAtColumn);
 
 /** The latest defer date among a task (aliased `t`), the unfinished tasks it is beneath and its project, as the clients work it out. */
 const deferredUntil = (sql: Sql) => sql.unsafe(deferredUntilColumn);
@@ -73,7 +77,7 @@ const dueBy = (sql: Sql) => sql.unsafe(dueByColumn);
 /** The status of a task's (aliased `t`) project, or null when it has none. */
 const projectStatus = (sql: Sql) => sql.unsafe(projectStatusColumn);
 
-/** Limits tasks (aliased `t`) to unfinished ones, except under Everything, as the clients do. */
+/** Limits tasks (aliased `t`) to work still to do, except under Everything, as the clients do. */
 const unfinishedUnless = (sql: Sql, visibility: Visibility) => sql.unsafe(visibilityCondition(visibility));
 
 /**
@@ -191,13 +195,14 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueBy: string | null;
         flagged: boolean;
         tagId: string;
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
       }[]
     >`
       SELECT t.id, t.title, t.note, t.project_id AS "projectId", t.completed_at AS "completedAt", t.defer_until AS "deferUntil", t.due_at AS "dueAt", t.flagged,
-             tt.tag_id AS "tagId", ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
+             tt.tag_id AS "tagId", ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
       FROM tasks t JOIN task_tags tt ON tt.task_id = t.id
       WHERE ${unfinishedUnless(sql, visibility)} AND t.id IN (SELECT task_id FROM task_tags WHERE tag_id IN ${sql(branch)})
       ORDER BY t.created_at, t.id`;
@@ -205,7 +210,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     for (const { tagId: rowTag, unfinishedChildren, deferredUntil, projectStatus, ...task } of rows) {
       const existing = tasks.get(task.id);
       if (existing) existing.tagIds.push(rowTag);
-      else tasks.set(task.id, { ...task, tagIds: [rowTag], unavailable: unavailability({ completedAt: task.completedAt, unfinishedChildren, deferredUntil, projectStatus }, now) });
+      else tasks.set(task.id, { ...task, tagIds: [rowTag], unavailable: unavailability({ completedAt: task.completedAt, droppedAt: task.droppedAt, unfinishedChildren, deferredUntil, projectStatus }, now) });
     }
     const shown = [...tasks.values()].filter((task) => shownUnder(visibility, task.unavailable));
     return groupByTag(placed, shown, (task) => task.tagIds).map(({ tag, path, tasks }) => ({
@@ -246,6 +251,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueBy: string | null;
         flagged: boolean;
         tagIds: string[];
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
@@ -253,14 +259,14 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     >`
       SELECT t.id, t.title, t.note, t.project_id AS "projectId", t.completed_at AS "completedAt", t.defer_until AS "deferUntil", t.due_at AS "dueAt", t.flagged,
              ARRAY(SELECT tt.tag_id FROM task_tags tt WHERE tt.task_id = t.id) AS "tagIds",
-             ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
+             ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
       FROM tasks t
       WHERE ${unfinishedUnless(sql, visibility)} AND t.id IN (SELECT task_id FROM task_tags WHERE tag_id IN ${sql(personIds)})
       ORDER BY t.created_at, t.id`;
     const shown = rows
       .map(({ unfinishedChildren, deferredUntil, projectStatus, ...task }) => ({
         ...task,
-        unavailable: unavailability({ completedAt: task.completedAt, unfinishedChildren, deferredUntil, projectStatus }, now),
+        unavailable: unavailability({ completedAt: task.completedAt, droppedAt: task.droppedAt, unfinishedChildren, deferredUntil, projectStatus }, now),
       }))
       .filter((task) => shownUnder(visibility, task.unavailable));
     const { groups, sidebar } = agendasView(people, selected, shown, (task) => task.tagIds);
@@ -290,6 +296,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueAt: string | null;
         dueBy: string | null;
         tagIds: string[];
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
@@ -301,8 +308,8 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       FROM tasks t WHERE ${unfinishedUnless(sql, Visibility.available)} AND t.project_id IN ${sql(projectIds)}
       ORDER BY t.created_at, t.id`;
     const available = rows
-      .filter((row) => shownUnder(Visibility.available, unavailability({ ...row, completedAt: null }, now)))
-      .map(({ unfinishedChildren, deferredUntil, projectStatus, ...task }) => task);
+      .filter((row) => shownUnder(Visibility.available, unavailability({ ...row, completedAt: null, droppedAt: null }, now)))
+      .map(({ unfinishedChildren, deferredUntil, projectStatus, droppedAt, ...task }) => task);
     const { groups, sidebar } = actionableView(tagTree, selected, available, (task) => task.tagIds);
     return {
       folderId,
@@ -332,6 +339,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueAt: string | null;
         dueBy: string | null;
         tagIds: string[];
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
@@ -339,14 +347,14 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     >`
       SELECT t.id, t.title, t.note, t.project_id AS "projectId", p.name AS "projectName", t.completed_at AS "completedAt",
              t.defer_until AS "deferUntil", t.due_at AS "dueAt", ARRAY(SELECT tt.tag_id::text FROM task_tags tt WHERE tt.task_id = t.id ORDER BY tt.tag_id) AS "tagIds",
-             ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
+             ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
       FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
       WHERE ${sql.unsafe(flaggedCondition)} AND ${unfinishedUnless(sql, visibility)}
       ORDER BY t.created_at, t.id`;
     return rows
       .map(({ unfinishedChildren, deferredUntil, projectStatus, ...task }) => ({
         ...task,
-        unavailable: unavailability({ completedAt: task.completedAt, unfinishedChildren, deferredUntil, projectStatus }, now),
+        unavailable: unavailability({ completedAt: task.completedAt, droppedAt: task.droppedAt, unfinishedChildren, deferredUntil, projectStatus }, now),
       }))
       .filter((task) => shownUnder(visibility, task.unavailable));
   }
@@ -370,6 +378,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueBy: string | null;
         flagged: boolean;
         tagIds: string[];
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
@@ -380,13 +389,13 @@ export function createApplication({ sql, clock = () => new Date() }: Application
                t.defer_until AS "deferUntil", t.due_at AS "dueAt", t.flagged, ARRAY(SELECT tt.tag_id::text FROM task_tags tt WHERE tt.task_id = t.id ORDER BY tt.tag_id) AS "tagIds",
                ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
         FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
-        WHERE t.completed_at IS NULL
+        WHERE ${unfinishedUnless(sql, Visibility.remaining)}
       ) dated
       WHERE "deferredUntil" IS NOT NULL OR "dueBy" IS NOT NULL
       ORDER BY "createdAt", id`;
     const tasks: ForecastTask[] = rows.map(({ unfinishedChildren, projectStatus, createdAt, ...task }) => ({
       ...task,
-      unavailable: unavailability({ completedAt: null, unfinishedChildren, deferredUntil: task.deferredUntil, projectStatus }, now),
+      unavailable: unavailability({ completedAt: null, droppedAt: null, unfinishedChildren, deferredUntil: task.deferredUntil, projectStatus }, now),
     }));
     return forecastView(tasks, (task) => task, now, timeZone);
   }
@@ -419,13 +428,14 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         dueAt: string | null;
         dueBy: string | null;
         flagged: boolean;
+        droppedAt: string | null;
         unfinishedChildren: number;
         deferredUntil: string | null;
         projectStatus: string | null;
       }[]
     >`
       SELECT t.id, t.title, t.note, t.project_id AS "projectId", t.parent_id AS "parentId", t.position, t.completed_at AS "completedAt",
-             t.defer_until AS "deferUntil", t.due_at AS "dueAt", t.flagged, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
+             t.defer_until AS "deferUntil", t.due_at AS "dueAt", t.flagged, ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
       FROM tasks t WHERE t.project_id IN ${sql(ids)} AND ${unfinishedUnless(sql, visibility)}`;
     const withAvailability = rows.map((row) => ({
       ...row,
@@ -450,6 +460,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
         parentId,
         depth,
         completedAt: task.completedAt,
+        droppedAt: task.droppedAt,
         deferUntil: task.deferUntil,
         dueAt: task.dueAt,
         dueBy: task.dueBy,
@@ -463,7 +474,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     const [[row], tagRows, tree] = await Promise.all([
       sql`
         SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, t.repeat_mode, t.repeat_time_zone, t.repeat_day, c.id AS capture_id, c.text, c.recording_type, c.captured_at,
-               ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
+               ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
         FROM tasks t LEFT JOIN captures c ON c.task_id = t.id
         WHERE t.id = ${id}::uuid`,
       sql<{ tag_id: string }[]>`SELECT tag_id FROM task_tags WHERE task_id = ${id}::uuid`,
@@ -479,12 +490,13 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       projectId: row.project_id,
       parentId: row.parent_id,
       completedAt: row.completed_at,
+      droppedAt: row.droppedAt,
       deferUntil: row.defer_until,
       dueAt: row.due_at,
       dueBy: row.dueBy,
       flagged: row.flagged,
       unavailable: unavailability(
-        { completedAt: row.completed_at, unfinishedChildren: row.unfinishedChildren, deferredUntil: row.deferredUntil, projectStatus: row.projectStatus },
+        { completedAt: row.completed_at, droppedAt: row.droppedAt, unfinishedChildren: row.unfinishedChildren, deferredUntil: row.deferredUntil, projectStatus: row.projectStatus },
         clock(),
       ),
       repeat: row.repeat_mode ? { mode: row.repeat_mode, timeZone: row.repeat_time_zone, day: row.repeat_day } : null,

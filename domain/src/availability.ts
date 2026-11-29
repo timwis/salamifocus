@@ -6,6 +6,8 @@ import { ProjectStatus } from './organisation.ts';
 
 export const Unavailable = {
   completed: 'completed',
+  /** Dropped, itself or with a task it is beneath. */
+  dropped: 'dropped',
   /** Waiting on an unfinished child (a prerequisite). */
   blocked: 'blocked',
   /** Deferred, by its own defer date, an unfinished task it is beneath or its project, until a time still to come. */
@@ -18,7 +20,9 @@ export type Unavailable = (typeof Unavailable)[keyof typeof Unavailable];
 
 export interface AvailabilityFacts {
   completedAt: string | null;
-  /** How many of the task's children are unfinished. A parent never blocks its children. */
+  /** When the task was dropped, itself or with a task it is beneath (see `droppedAtColumn`), or null. */
+  droppedAt: string | null;
+  /** How many of the task's children are unfinished and not dropped. A parent never blocks its children. */
   unfinishedChildren: number;
   /** The latest defer date among the task, the unfinished tasks it is beneath and its project (see `deferredUntilColumn`), or null. */
   deferredUntil: string | null;
@@ -29,6 +33,7 @@ export interface AvailabilityFacts {
 /** Why a task cannot be worked on at `now`; empty when it is available. A deferred task is available from its defer date on. */
 export function unavailability(task: AvailabilityFacts, now: Date): Unavailable[] {
   if (task.completedAt !== null) return [Unavailable.completed];
+  if (task.droppedAt !== null) return [Unavailable.dropped];
   const reasons: Unavailable[] = [];
   if (task.unfinishedChildren > 0) reasons.push(Unavailable.blocked);
   if (task.deferredUntil !== null && Date.parse(task.deferredUntil) > now.getTime()) reasons.push(Unavailable.deferred);
@@ -56,3 +61,18 @@ export const dueByColumn = inheritedDate('due_at', 'min', 'dueBy');
 
 /** Selects `projectStatus`: the status of a task's (aliased `t`) project, or null when it has none. */
 export const projectStatusColumn = '(SELECT pr.status FROM projects pr WHERE pr.id = t.project_id) AS "projectStatus"';
+
+/**
+ * SQL for the drop date in effect for a task (aliased `t`): the earliest among its own and those of the tasks it
+ * is beneath. What is inside something dropped counts as dropped without a date of its own.
+ */
+const droppedAt = `(WITH RECURSIVE up(id, parent_id, value) AS (
+    SELECT t.id, t.parent_id, t.dropped_at
+    UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id
+  ) SELECT min(value) FROM up)`;
+
+/** Selects `droppedAt`, the drop date in effect for a task. */
+export const droppedAtColumn = `${droppedAt} AS "droppedAt"`;
+
+/** Holds for a task (aliased `t`) that is neither completed nor dropped: work still to do. */
+export const openCondition = `t.completed_at IS NULL AND ${droppedAt} IS NULL`;

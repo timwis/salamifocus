@@ -289,6 +289,29 @@ describe('uploading a client transaction', () => {
     assert.equal((await h.application.task(child))?.completedAt, '2026-11-14T15:30:00.000Z');
   });
 
+  it('drops and restores a task, and skips an occurrence of a repeating one with the client’s own copy of the next', async () => {
+    const { taskId, entries } = captureTransaction('sweep the chimney');
+    await upload(entries);
+    const patch = (op: OperationName, data: Record<string, unknown>, metadata = operationMetadata(op)) => ({ op: 'PATCH', table: 'tasks', id: taskId, data, metadata });
+
+    assert.deepEqual((await upload([patch(OperationName.dropTask, { dropped_at: '2026-11-14T15:30:00.000Z' })])).map((r) => r.outcome), ['applied']);
+    assert.equal((await h.application.task(taskId))?.droppedAt, '2026-11-14T15:30:00.000Z');
+    assert.deepEqual((await upload([patch(OperationName.reopenTask, { dropped_at: null })])).map((r) => r.outcome), ['applied']);
+    assert.equal((await h.application.task(taskId))?.droppedAt, null);
+    const [setting] = await upload([patch(OperationName.reopenTask, { dropped_at: '2026-11-14T15:30:00.000Z' })]);
+    assert.equal(setting?.code, 'malformed_operation');
+
+    await upload([patch(OperationName.setTaskRepeat, { repeat_mode: 'after_completion', repeat_time_zone: 'Europe/London' })]);
+    const next = await successorId(taskId);
+    const metadata = operationMetadata(OperationName.skipTask);
+    const results = await upload([
+      patch(OperationName.skipTask, { dropped_at: '2026-11-20T09:00:00.000Z' }, metadata),
+      { op: 'PUT', table: 'tasks', id: next, data: { title: 'sweep the chimney' }, metadata },
+    ]);
+    assert.deepEqual(results.map((r) => r.outcome), ['applied']);
+    assert.notEqual(await h.application.task(next), null);
+  });
+
   it('reopens a task with the completed tasks it is beneath, the client sending its own copy of reopening them', async () => {
     const projectId = crypto.randomUUID();
     const [parent, child] = [crypto.randomUUID(), crypto.randomUUID()];

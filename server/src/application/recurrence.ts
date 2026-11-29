@@ -68,13 +68,16 @@ const occurrenceOf = (row: Row, tagIds: string[]): OccurrenceTask => ({
 const tagIdsOf = async (mutations: Mutations, taskId: string) =>
   (await mutations.list('task_tag', { column: 'task_id', value: taskId })).map((link) => link.tag_id as string);
 
-/** Every task beneath a task, to any depth, among the tasks of its project. */
-export function beneathOf(taskId: string, tasks: readonly Row[]): Row[] {
+/**
+ * Every task beneath a task, to any depth, among the tasks of its project. One `enter` turns down is left out,
+ * with everything beneath it.
+ */
+export function beneathOf(taskId: string, tasks: readonly Row[], enter: (t: Row) => boolean = () => true): Row[] {
   const found: Row[] = [];
   const queue = [taskId];
   for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
     for (const t of tasks) {
-      if (t.parent_id === id && !found.includes(t)) {
+      if (t.parent_id === id && !found.includes(t) && enter(t)) {
         found.push(t);
         queue.push(t.id as string);
       }
@@ -99,15 +102,15 @@ async function successorPlan(mutations: Mutations, task: Row, completedAt: strin
           .sort()[0] ?? null);
   return planSuccessor(
     { ...occurrence, repeatMode: occurrence.repeatMode!, repeatTimeZone: occurrence.repeatTimeZone! },
-    await Promise.all(beneath.map(async (t) => occurrenceOf(t, await tagIdsOf(mutations, t.id as string)))),
+    await Promise.all(beneath.map(async (t) => ({ ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)), leftBehind: t.dropped_at !== null }))),
     completedAt,
     after === null ? null : positionBetween(after, next),
   );
 }
 
 /**
- * Creates the next occurrence of a repeating task that has just been completed, unless it already has one (kept
- * when an earlier completion was undone), so an occurrence never has more than one. The caller has read the task.
+ * Creates the next occurrence of a repeating task that has just been completed or skipped, unless it already has one
+ * (kept when an earlier completion was undone), so an occurrence never has more than one. The caller has read the task.
  */
 export async function createSuccessor(mutations: Mutations, task: Row, completedAt: string): Promise<void> {
   if (task.repeat_mode === null || task.repeat_time_zone === null) return;
@@ -132,12 +135,13 @@ export async function createSuccessor(mutations: Mutations, task: Row, completed
 }
 
 /**
- * When a repeating task is reopened, the next occurrence its completion created and the copies beneath it, deepest
- * first, as long as nothing has been done to them since, so they can be taken away; otherwise none, and both are
- * kept. The caller has read the task, still completed.
+ * When a repeating task is reopened, the next occurrence that completing or skipping it created and the copies beneath
+ * it, deepest first, as long as nothing has been done to them since, so they can be taken away; otherwise none, and
+ * both are kept. The caller has read the task, still completed or dropped.
  */
 export async function untouchedSuccessor(mutations: Mutations, task: Row): Promise<Row[]> {
-  if (task.repeat_mode === null || task.repeat_time_zone === null || task.completed_at === null) return [];
+  const finishedAt = (task.completed_at ?? task.dropped_at) as string | null;
+  if (task.repeat_mode === null || task.repeat_time_zone === null || finishedAt === null) return [];
   await mutations.lock('task-hierarchy');
   const successor = await mutations.read('task', await successorId(task.id as string));
   if (!successor) return [];
@@ -146,10 +150,11 @@ export async function untouchedSuccessor(mutations: Mutations, task: Row): Promi
     tree.map(async (t) => ({
       ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)),
       completedAt: t.completed_at as string | null,
+      droppedAt: t.dropped_at as string | null,
       flagged: t.flagged as boolean,
     })),
   );
-  if (!successorUntouched(await successorPlan(mutations, task, task.completed_at as string), current)) return [];
+  if (!successorUntouched(await successorPlan(mutations, task, finishedAt), current)) return [];
   // The deepest first, as a task's children refer to it.
   return tree.reverse();
 }

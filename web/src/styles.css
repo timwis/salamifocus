@@ -619,7 +619,11 @@ nav:focus-within a[aria-current='page'] {
   border-radius: 0.4rem;
   background: #fff8ec;
 }
-.task-row.completed .task-title {
+.check.dropped {
+  border-style: dashed;
+}
+.task-row.completed .task-title,
+.task-row.dropped .task-title {
   color: var(--muted);
   text-decoration: line-through;
 }

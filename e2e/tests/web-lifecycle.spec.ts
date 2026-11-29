@@ -1,3 +1,4 @@
+import { RepeatMode, successorId } from '@salamifocus/domain';
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
@@ -46,4 +47,77 @@ test('completing a task with unfinished tasks beneath it asks once, then complet
   await expect(rows.first()).toBeFocused();
   await expect.poll(async () => (await server.task(sand))?.completedAt ?? null).not.toBeNull();
   expect((await server.task(paint))?.completedAt).toBe((await server.task(sand))?.completedAt);
+});
+
+test('D drops a task with what is beneath it, and restores it from Everything', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const party = `Garden party (${run})`;
+  const { projectId } = await phone.createProject(party, { position: 'aB' });
+  const { taskId: marquee } = await phone.createTask(projectId, `Hire a marquee ${run}`, 'a0');
+  const { taskId: quotes } = await phone.createTask(projectId, `Get quotes ${run}`, 'a0', marquee);
+  await phone.createTask(projectId, `Send invitations ${run}`, 'a1');
+  await openProject(page, projectId);
+  const rows = rowsOf(page, party);
+  await expect(rows).toHaveCount(3);
+
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('d');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeFocused();
+  await expect.poll(async () => (await server.task(quotes))?.unavailable).toEqual(['dropped']);
+
+  await page.keyboard.press('v');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText('Dropped');
+  await expect(rows.nth(1)).toContainText('Dropped');
+
+  // Restoring the task inside asks first, since the one above comes back too.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('d');
+  await expect(prompt(page)).toContainText(`“Hire a marquee ${run}” above it was dropped.`);
+  await page.keyboard.press('Escape');
+  await expect(rows.nth(1)).toBeFocused();
+
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Space');
+  await expect(rows.first()).not.toContainText('Dropped');
+  await expect(rows.nth(1)).not.toContainText('Dropped');
+  await expect.poll(async () => (await server.task(marquee))?.droppedAt).toBeNull();
+});
+
+test('dropping a repeating task asks whether to skip this occurrence or drop it completely', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const chores = `Chores (${run})`;
+  const { projectId } = await phone.createProject(chores, { position: 'aC' });
+  const { taskId: windows } = await phone.createTask(projectId, `Clean the windows ${run}`, 'a0');
+  const { taskId: gutters } = await phone.createTask(projectId, `Clear the gutters ${run}`, 'a1');
+  await phone.repeat(windows, RepeatMode.afterCompletion);
+  await phone.repeat(gutters, RepeatMode.afterCompletion);
+  await openProject(page, projectId);
+  const rows = rowsOf(page, chores);
+  await expect(rows.nth(1)).toContainText('Repeats');
+
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('d');
+  await expect(prompt(page)).toContainText('repeats. Skip just this occurrence, or drop it completely?');
+  await expect(prompt(page).getByRole('button', { name: 'Skip this occurrence' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  // The next occurrence takes its place.
+  await expect.poll(async () => (await server.task(await successorId(windows)))?.title).toBe(`Clean the windows ${run}`);
+  await expect(rows).toHaveCount(2);
+
+  await page.keyboard.press('End');
+  await expect(rows.nth(1)).toContainText(`Clear the gutters ${run}`);
+  await page.keyboard.press('d');
+  await expect(prompt(page).getByRole('button', { name: 'Skip this occurrence' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(prompt(page).getByRole('button', { name: 'Drop completely' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect.poll(async () => (await server.task(gutters))?.droppedAt).not.toBeNull();
+  expect(await server.task(await successorId(gutters))).toBeNull();
 });

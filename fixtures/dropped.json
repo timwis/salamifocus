@@ -1,0 +1,355 @@
+{
+  "scenario": "Dropped",
+  "description": "Dropping a task takes it, and everything beneath it, out of the work still to do. Only Everything shows it. A dropped prerequisite no longer blocks its parent.",
+  "examples": [
+    {
+      "name": "A dropped task, and everything beneath it, leaves Available and Remaining and stays under Everything",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "party",
+            "name": "Garden party",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tags": [
+          {
+            "id": "errands",
+            "name": "Errands",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "marquee",
+            "title": "Hire a marquee",
+            "project_id": "party",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-14T15:30:00.000Z",
+            "flagged": true
+          },
+          {
+            "id": "quotes",
+            "title": "Get quotes for the marquee",
+            "project_id": "party",
+            "parent_id": "marquee",
+            "position": "a0",
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null,
+            "due_at": "2026-11-16T17:00:00.000Z",
+            "flagged": true
+          },
+          {
+            "id": "invite",
+            "title": "Send the invitations",
+            "project_id": "party",
+            "parent_id": null,
+            "position": "a1",
+            "created_at": "2026-11-10T12:00:00.000Z",
+            "completed_at": null,
+            "due_at": "2026-11-16T17:00:00.000Z"
+          },
+          {
+            "id": "print",
+            "title": "Print the invitations",
+            "project_id": "party",
+            "parent_id": "invite",
+            "position": "a0",
+            "created_at": "2026-11-10T13:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-15T09:00:00.000Z"
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "marquee-errands",
+            "task_id": "marquee",
+            "tag_id": "errands"
+          },
+          {
+            "id": "quotes-errands",
+            "task_id": "quotes",
+            "tag_id": "errands"
+          },
+          {
+            "id": "invite-errands",
+            "task_id": "invite",
+            "tag_id": "errands"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "marquee": [
+            "dropped"
+          ],
+          "quotes": [
+            "dropped"
+          ],
+          "invite": [],
+          "print": [
+            "dropped"
+          ]
+        },
+        "perspectives": [
+          {
+            "perspective": "projects",
+            "selection": [
+              "party"
+            ],
+            "visibility": "available",
+            "groups": [
+              {
+                "id": "party",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "projects",
+            "selection": [
+              "party"
+            ],
+            "groups": [
+              {
+                "id": "party",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "projects",
+            "selection": [
+              "party"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "party",
+                "tasks": [
+                  {
+                    "id": "marquee",
+                    "depth": 1
+                  },
+                  {
+                    "id": "quotes",
+                    "depth": 2
+                  },
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  },
+                  {
+                    "id": "print",
+                    "depth": 2
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "errands"
+            ],
+            "groups": [
+              {
+                "id": "errands",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "errands"
+            ],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "errands",
+                "tasks": [
+                  {
+                    "id": "marquee",
+                    "depth": 1
+                  },
+                  {
+                    "id": "quotes",
+                    "depth": 1
+                  },
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "flagged",
+            "selection": [],
+            "visibility": "remaining",
+            "groups": [
+              {
+                "id": "flagged",
+                "tasks": []
+              }
+            ]
+          },
+          {
+            "perspective": "flagged",
+            "selection": [],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "flagged",
+                "tasks": [
+                  {
+                    "id": "marquee",
+                    "depth": 1
+                  },
+                  {
+                    "id": "quotes",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Forecast shows nothing dropped",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "timeZone": "Europe/London",
+      "records": {
+        "projects": [
+          {
+            "id": "party",
+            "name": "Garden party",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tags": [
+          {
+            "id": "errands",
+            "name": "Errands",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "marquee",
+            "title": "Hire a marquee",
+            "project_id": "party",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-14T15:30:00.000Z",
+            "flagged": true
+          },
+          {
+            "id": "quotes",
+            "title": "Get quotes for the marquee",
+            "project_id": "party",
+            "parent_id": "marquee",
+            "position": "a0",
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null,
+            "due_at": "2026-11-16T17:00:00.000Z",
+            "flagged": true
+          },
+          {
+            "id": "invite",
+            "title": "Send the invitations",
+            "project_id": "party",
+            "parent_id": null,
+            "position": "a1",
+            "created_at": "2026-11-10T12:00:00.000Z",
+            "completed_at": null,
+            "due_at": "2026-11-16T17:00:00.000Z"
+          },
+          {
+            "id": "print",
+            "title": "Print the invitations",
+            "project_id": "party",
+            "parent_id": "invite",
+            "position": "a0",
+            "created_at": "2026-11-10T13:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-15T09:00:00.000Z"
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "marquee-errands",
+            "task_id": "marquee",
+            "tag_id": "errands"
+          },
+          {
+            "id": "quotes-errands",
+            "task_id": "quotes",
+            "tag_id": "errands"
+          },
+          {
+            "id": "invite-errands",
+            "task_id": "invite",
+            "tag_id": "errands"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "invite": []
+        },
+        "perspectives": [
+          {
+            "perspective": "forecast",
+            "selection": [],
+            "sections": [
+              "today"
+            ],
+            "groups": [
+              {
+                "id": "today/due",
+                "tasks": [
+                  {
+                    "id": "invite",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

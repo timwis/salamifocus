@@ -168,15 +168,33 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { taskId: id, completedAt: data.completed_at };
   },
 
+  [OperationName.dropTask](entries) {
+    const { id, data } = onlyUpdate(entries, 'tasks', ['dropped_at']);
+    if (typeof data.dropped_at !== 'string') throw new Malformed('A drop must set when the task was dropped.');
+    return { taskId: id, droppedAt: data.dropped_at };
+  },
+
+  [OperationName.skipTask](entries) {
+    // The dropped occurrence comes first; then the client's own copy of the next one, which the server works out.
+    const [drop, ...successor] = entries;
+    const { id, data } = onlyUpdate(drop ? [drop] : [], 'tasks', ['dropped_at']);
+    if (typeof data.dropped_at !== 'string') throw new Malformed('A skip must set when the occurrence was dropped.');
+    if (successor.some((entry) => entry.op !== 'PUT' || (entry.table !== 'tasks' && entry.table !== 'task_tags'))) {
+      throw new Malformed('A skip only adds the next occurrence and its tags.');
+    }
+    return { taskId: id, droppedAt: data.dropped_at };
+  },
+
   [OperationName.reopenTask](entries) {
-    // The reopened task comes first; then the client's own copy of reopening the completed tasks it is beneath,
-    // and of taking away untouched next occurrences, which the server works out for itself.
+    // The nearest task with something to clear comes first; then the client's own copy of reopening the tasks above
+    // it, and of taking away untouched next occurrences, which the server works out for itself.
     const [reopen] = entries;
-    const { id } = onlyUpdate(reopen ? [reopen] : [], 'tasks', ['completed_at']);
+    const { id } = onlyUpdate(reopen ? [reopen] : [], 'tasks', ['completed_at', 'dropped_at']);
     for (const entry of entries) {
       if (entry.op === 'DELETE' && (entry.table === 'tasks' || entry.table === 'task_tags')) continue;
-      if (entry.op !== 'PATCH' || entry.table !== 'tasks' || onlyColumns(entry, ['completed_at']).completed_at !== null) {
-        throw new Malformed('Reopening a task must only clear when tasks were completed, and remove next occurrences.');
+      const cleared = entry.op === 'PATCH' && entry.table === 'tasks' ? Object.values(onlyColumns(entry, ['completed_at', 'dropped_at'])) : [];
+      if (cleared.length === 0 || cleared.some((value) => value !== null)) {
+        throw new Malformed('Reopening a task must only clear when tasks were completed or dropped, and remove next occurrences.');
       }
     }
     return { taskId: id };

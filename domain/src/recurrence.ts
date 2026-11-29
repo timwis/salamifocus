@@ -216,6 +216,9 @@ export interface OccurrenceTask {
   tagIds: readonly string[];
 }
 
+/** A task beneath one that repeats. One left behind (dropped) is not copied, nor is anything beneath it. */
+export type BeneathTask = OccurrenceTask & { leftBehind?: boolean };
+
 /** A row a completion creates, with the ids of its links to its tags. */
 export interface PlannedTask extends Omit<OccurrenceTask, 'tagIds'> {
   createdAt: string;
@@ -226,11 +229,12 @@ export interface PlannedTask extends Omit<OccurrenceTask, 'tagIds'> {
  * What completing a repeating task creates: its next occurrence, just after it (at `position`) beneath the same
  * parent, with its title, note, project, tags and rule but not its flag, then an unfinished copy of each task
  * beneath it, to any depth, moved on by as many days as the occurrence. Parents come before their children.
- * A repeating task beneath it is copied once, as its latest occurrence: the earlier ones have been done.
+ * A repeating task beneath it is copied once, as its latest occurrence: the earlier ones have been done. If that
+ * one was dropped, the repeat has ended and nothing is copied.
  */
 export async function planSuccessor(
   task: OccurrenceTask & { repeatMode: RepeatMode; repeatTimeZone: string },
-  beneath: readonly OccurrenceTask[],
+  beneath: readonly BeneathTask[],
   completedAt: string,
   position: string | null,
 ): Promise<PlannedTask[]> {
@@ -259,10 +263,10 @@ export async function planSuccessor(
 
   const queue = [{ from: task.id, to: id }];
   for (let parent = queue.shift(); parent; parent = queue.shift()) {
-    const children = beneath.filter((t) => t.parentId === parent.from && !succeeded.has(t.id)).sort(comparePositions);
+    const children = beneath.filter((t) => t.parentId === parent.from && !succeeded.has(t.id) && !t.leftBehind).sort(comparePositions);
     for (const child of children) {
       const copyId = await nameBasedId(`copy:${parent.to}:${child.id}`);
-      const { tagIds: _tags, ...fields } = child;
+      const { tagIds: _tags, leftBehind: _left, ...fields } = child;
       planned.push({
         ...fields,
         id: copyId,
@@ -282,6 +286,7 @@ export async function planSuccessor(
 /** A task as it is now, to compare with what a completion created. */
 export interface CurrentTask extends OccurrenceTask {
   completedAt: string | null;
+  droppedAt: string | null;
   /** True or 1 when flagged, as Postgres and SQLite store it. */
   flagged: boolean | number | null;
 }
@@ -301,6 +306,7 @@ export function successorUntouched(plan: readonly PlannedTask[], current: readon
     return (
       task !== undefined &&
       task.completedAt === null &&
+      task.droppedAt === null &&
       !task.flagged &&
       task.title === planned.title &&
       (task.note ?? '') === (planned.note ?? '') &&
