@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -198,7 +197,8 @@ class CaptureToInboxTest {
         val saved = "this one will save $run"
         compose.onNodeWithTag("capture-field").performTextReplacement(saved)
         compose.onNodeWithText("Save").performClick()
-        waitForTask(saved)
+        // Not waitForTask: on a small screen these messages and the keyboard leave the list no room.
+        waitForText("Uploaded")
         compose.onNodeWithText("Could not save “$failed”", substring = true).assertExists()
     }
 
@@ -222,10 +222,7 @@ class CaptureToInboxTest {
             false -> hasText(title) and !hasText("Waiting to upload")
         }
         try {
-            compose.waitUntil(timeoutMillis = 30_000) {
-                runCatching { compose.onNodeWithTag("inbox").performScrollToNode(row) }.isSuccess &&
-                    compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
-            }
+            compose.waitUntil(timeoutMillis = 30_000) { compose.scrollToRow("inbox", row) }
         } catch (e: ComposeTimeoutException) {
             compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
             throw AssertionError("\"$title\" never appeared in the Inbox", e)
