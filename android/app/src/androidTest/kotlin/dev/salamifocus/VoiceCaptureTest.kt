@@ -1,6 +1,7 @@
 package dev.salamifocus
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.pm.ShortcutManager
 import android.media.MediaExtractor
@@ -116,6 +117,37 @@ class VoiceCaptureTest {
 
         waitForText("Stop and save")
         assertEquals(first, app.recordingState.value)
+    }
+
+    @Test
+    fun aRecordingThatCannotBeAddedSaysSoInANotificationAndIsAddedLater() {
+        runBlocking {
+            app.database.execute("CREATE TRIGGER fail_local_writes BEFORE INSERT ON ps_crud BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END")
+        }
+        try {
+            openShortcut()
+            val recording = waitForRecording()
+            scenario!!.close()
+            Thread.sleep(1_000)
+            notifications.activeNotifications.single { it.id == RecordingService.ONGOING }
+                .notification.actions.single { it.title == "Stop and save" }.actionIntent.send()
+
+            waitFor("the notification of the problem") {
+                notifications.activeNotifications.any {
+                    it.id == RecordingService.RESULT &&
+                        it.notification.extras.getString(Notification.EXTRA_TEXT).orEmpty().startsWith("Could not add the voice capture")
+                }
+            }
+            assertNull(capturedTitle(recording.captureId))
+        } finally {
+            runBlocking { app.database.execute("DROP TRIGGER IF EXISTS fail_local_writes") }
+        }
+
+        val kept = app.recordings.unadded().single()
+        runBlocking { app.recordings.recover(listOf(kept)) }
+
+        assertTrue(capturedTitle(kept.captureId) != null)
+        assertTrue(secondsOfAudio(app.recordings.file(kept.captureId)) > 0.5)
     }
 
     @Test

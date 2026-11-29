@@ -40,6 +40,7 @@ fun InboxScreen(app: SalamifocusApp) {
     val capture = rememberCaptureState(app)
     val recorder by app.recordingState.collectAsStateWithLifecycle()
     val playback = rememberPlayback()
+    val kept by app.recordings.kept.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
@@ -76,7 +77,7 @@ fun InboxScreen(app: SalamifocusApp) {
                             Text("Waiting to upload", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         }
                     }
-                    task.recordingId?.let { RecordingControl(app, recorder, playback, it) }
+                    task.recordingId?.let { RecordingControl(app, recorder, playback, it, kept) }
                 }
                 HorizontalDivider()
             }
@@ -86,14 +87,14 @@ fun InboxScreen(app: SalamifocusApp) {
 
 /** Plays a voice capture's recording, or stops it if it is still being recorded. */
 @Composable
-private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, playback: Playback, captureId: String) {
+private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, playback: Playback, captureId: String, kept: Int) {
     val context = LocalContext.current
     if ((recorder as? RecordingState.Recording)?.captureId == captureId) {
         TextButton(onClick = { RecordingService.stop(context) }) { Text("Stop recording") }
         return
     }
     val recording = app.recordings.file(captureId)
-    if (remember(captureId, recorder) { recording.exists() }) PlayButton(playback, recording)
+    if (remember(captureId, kept) { recording.exists() }) PlayButton(playback, recording)
 }
 
 private fun describe(status: SyncStatusData?, pending: Long): String {

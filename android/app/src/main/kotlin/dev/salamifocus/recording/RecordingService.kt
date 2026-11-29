@@ -19,6 +19,7 @@ import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.ui.MainActivity
 import dev.salamifocus.ui.RecordActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +47,9 @@ sealed interface RecordingState {
     data class Failed(val reason: String) : RecordingState
 }
 
+/** Why a recording is to stop: [interruption] when it was not the user who asked. */
+private class Stop(val interruption: String? = null, val fromNotification: Boolean = false)
+
 /**
  * Records a voice capture. As a foreground service of the microphone type it
  * keeps recording when the screen locks or the app goes to the background.
@@ -54,10 +58,9 @@ class RecordingService : Service() {
     private val app get() = application as SalamifocusApp
     private val notifications get() = getSystemService(NotificationManager::class.java)
 
-    // Completed to end the latest recording: with why, if it was not asked to stop.
-    private var stop: CompletableDeferred<String?>? = null
+    // Completed to end the latest recording.
+    private var stop: CompletableDeferred<Stop>? = null
     private var recording: Job? = null
-    private var stoppedFromNotification = false
     private var startedAt = 0L
     private var lastStartId = 0
 
@@ -65,25 +68,23 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        if (intent?.action == ACTION_STOP) {
-            stoppedFromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)
-            stop?.complete(null) ?: stopSelf(startId)
-        } else if (intent?.action == ACTION_SHOW) {
+        when (intent?.action) {
+            ACTION_STOP -> stop?.complete(Stop(fromNotification = intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)))
+                ?: stopSelf(startId)
             // The notification is dropped if posted before the app may show it, so it is posted again.
-            if (stop?.isCompleted == false) {
+            ACTION_SHOW -> if (stop?.isCompleted == false) {
                 notifications.notify(ONGOING, ongoingNotification())
             } else if (recording?.isActive != true) {
                 stopSelf(startId)
             }
-        } else if (stop?.isCompleted != false) {
-            start()
+            else -> if (stop?.isCompleted != false) start()
         }
         // A recording the system had to kill is not resumed: what it wrote is already saved.
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        stop?.complete(null)
+        stop?.complete(Stop())
     }
 
     private fun start() {
@@ -108,8 +109,7 @@ class RecordingService : Service() {
             return
         }
         val previous = recording
-        val stop = CompletableDeferred<String?>().also { this.stop = it }
-        stoppedFromNotification = false
+        val stop = CompletableDeferred<Stop>().also { this.stop = it }
         recording = app.scope.launch(Dispatchers.Main.immediate) {
             // The last recording may still be being saved.
             previous?.join()
@@ -121,26 +121,35 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun record(stop: CompletableDeferred<String?>) {
-        val state = app.recordingState
-        state.value = RecordingState.Starting
+    private suspend fun record(stop: CompletableDeferred<Stop>) {
+        // A newer recording may be waiting for this one to be saved, and its state then stands.
+        fun publish(state: RecordingState) {
+            if (this.stop === stop) app.recordingState.value = state
+        }
+
+        // Also notified, since the phone may have been put away.
+        fun fail(reason: String) {
+            publish(RecordingState.Failed(reason))
+            notifyResult("Voice capture problem", reason)
+        }
+
+        publish(RecordingState.Starting)
         val new = app.recordings.create()
-        var audio = new.file
         val recorder = try {
-            startRecorder(audio, onInterrupted = { stop.complete(it) })
+            startRecorder(new.file, onInterrupted = { stop.complete(Stop(interruption = it)) })
         } catch (e: Exception) {
-            audio.delete()
-            state.value = RecordingState.Failed("Could not start recording: ${e.message}")
+            new.file.delete()
+            fail("Could not start recording: ${e.message}")
             return
         }
         try {
             // Only claim to be recording once audio has reached the file.
-            while (audio.length() == 0L && !stop.isCompleted) delay(10)
+            while (new.file.length() == 0L && !stop.isCompleted) delay(10)
             if (!stop.isCompleted) {
-                state.value = RecordingState.Recording(new.captureId, SystemClock.elapsedRealtime())
+                publish(RecordingState.Recording(new.captureId, SystemClock.elapsedRealtime()))
                 // The Inbox entry is made now, so it is there even if this recording is never stopped.
                 // A failure is tried again, and reported, when the recording is saved.
-                runCatching { audio = app.recordings.addToInbox(new) }
+                runCatching { app.recordings.addToInbox(new) }
                 stop.await()
             }
         } finally {
@@ -149,21 +158,32 @@ class RecordingService : Service() {
             recorder.release()
         }
 
-        state.value = RecordingState.Saving
+        publish(RecordingState.Saving)
+        val why = stop.await()
+        // It may have moved even if adding it to the Inbox then failed.
+        val audio = app.recordings.locate(new)
         if (audio.length() == 0L) {
             audio.delete()
-            state.value = RecordingState.Failed("Nothing was recorded.")
+            fail(listOfNotNull("Nothing was recorded.", why.interruption).joinToString(" "))
             return
         }
-        val interruption = stop.await()
-        state.value = try {
+        try {
             app.recordings.flush(audio)
             app.recordings.addToInbox(new)
-            if (stoppedFromNotification || interruption != null) notifySaved(interruption)
-            RecordingState.Saved(new.captureId, interruption)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            RecordingState.Failed("Could not add the voice capture to the Inbox: ${e.message}. The recording is kept, and added when the app next starts.")
+            fail("Could not add the voice capture to the Inbox: ${e.message}. The recording is kept, and added when the app next starts.")
+            return
         }
+        // For a stop made away from the app, where nothing else says it was saved.
+        if (why.interruption != null) {
+            notifyResult("Recording stopped and saved", why.interruption)
+        } else if (why.fromNotification) {
+            // Nothing more to say, so it goes by itself.
+            notifyResult("Voice capture saved on this phone", timeout = 60_000)
+        }
+        publish(RecordingState.Saved(new.captureId, why.interruption))
     }
 
     private fun startRecorder(file: File, onInterrupted: (String) -> Unit): MediaRecorder {
@@ -227,18 +247,17 @@ class RecordingService : Service() {
         return builder.build()
     }
 
-    // For a stop made away from the app, where nothing else says it was saved.
-    private fun notifySaved(interruption: String?) {
+    private fun notifyResult(title: String, text: String? = null, timeout: Long? = null) {
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle(if (interruption == null) "Voice capture saved on this phone" else "Recording stopped and saved")
-            .setContentText(interruption)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setAutoCancel(true)
-        // An interruption stays until it has been seen, since more may need saying.
-        if (interruption == null) notification.setTimeoutAfter(60_000)
+        if (timeout != null) notification.setTimeoutAfter(timeout)
         notifications.notify(RESULT, notification.build())
     }
 
@@ -255,7 +274,8 @@ class RecordingService : Service() {
             val app = context.applicationContext as SalamifocusApp
             // Replaces the last recording's outcome straight away.
             if (app.recordingState.value !is RecordingState.Recording) app.recordingState.value = RecordingState.Starting
-            context.startForegroundService(Intent(context, RecordingService::class.java))
+            // Not startForegroundService, which crashes the app if going into the foreground then fails.
+            context.startService(Intent(context, RecordingService::class.java))
         }
 
         /** Posts the notification of the recording in progress, once the app is allowed to. */

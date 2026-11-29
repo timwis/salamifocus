@@ -6,6 +6,10 @@ import android.system.OsConstants
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -31,8 +35,16 @@ class Recordings(context: Context, private val tasks: Tasks) {
     // it back.
     private val unaddedDirectory = File(directory, "unadded")
 
+    private val moved = MutableStateFlow(0)
+
+    /** Changes whenever a recording reaches [file], which can be after its Inbox entry appears. */
+    val kept: StateFlow<Int> = moved.asStateFlow()
+
     /** Where a recording is once it has its Inbox entry. */
     fun file(captureId: String): File = File(directory, "$captureId.aac")
+
+    /** Where a recording is now, whether or not it has its Inbox entry. */
+    fun locate(recording: UnaddedRecording): File = if (recording.file.exists()) recording.file else file(recording.captureId)
 
     fun create(): UnaddedRecording {
         unaddedDirectory.mkdirs()
@@ -41,17 +53,16 @@ class Recordings(context: Context, private val tasks: Tasks) {
         return UnaddedRecording(captureId, capturedAt, File(unaddedDirectory, "${captureId}_${capturedAt.toEpochMilli()}.aac"))
     }
 
-    /**
-     * Gives a recording its Inbox entry, unless it already has one, and returns
-     * where the recording now is. It may still be being written to.
-     */
-    suspend fun addToInbox(recording: UnaddedRecording): File {
+    /** Gives a recording its Inbox entry, unless it already has one. It may still be being written to. */
+    suspend fun addToInbox(recording: UnaddedRecording) {
         tasks.captureVoice(recording.captureId, RECORDING_TYPE, recording.capturedAt)
-        return withContext(Dispatchers.IO) {
-            val kept = file(recording.captureId)
-            if (!kept.exists() && !recording.file.renameTo(kept)) throw IOException("Could not keep the recording.")
+        withContext(Dispatchers.IO) {
+            val destination = file(recording.captureId)
+            if (!destination.exists()) {
+                if (!recording.file.renameTo(destination)) throw IOException("Could not keep the recording.")
+                moved.update { it + 1 }
+            }
             sync(directory)
-            kept
         }
     }
 
