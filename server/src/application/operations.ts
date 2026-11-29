@@ -4,7 +4,7 @@ import type { Mutations } from './mutations.ts';
 import { organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
-import { createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
+import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, tagOperations } from './tags.ts';
 
@@ -178,7 +178,10 @@ export interface CompleteTaskArgs {
   completedAt: string;
 }
 
-/** Completes a task. Completing a repeating one creates its next occurrence. */
+/**
+ * Completes a task, and with it every unfinished task beneath it; any repeats among those end there. Completing a
+ * repeating task creates its next occurrence. A client asks the user before completing anything beneath.
+ */
 export const completeTask: OperationDefinition<CompleteTaskArgs> = {
   name: OperationName.completeTask,
   parse(input, now) {
@@ -186,10 +189,15 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
     return { taskId: args.uuid(a, 'taskId'), completedAt: args.timestamp(a, 'completedAt', now) };
   },
   async apply(mutations, { taskId, completedAt }) {
+    await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     // Completed on two devices: the first completion stands, and creates the one next occurrence.
     if (task.completed_at !== null) return;
+    const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
+    for (const t of beneathOf(taskId, tasks)) {
+      if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
+    }
     await mutations.update('task', taskId, { completed_at: completedAt });
     await createSuccessor(mutations, task, completedAt);
   },

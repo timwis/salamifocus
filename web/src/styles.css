@@ -607,7 +607,7 @@ nav:focus-within a[aria-current='page'] {
   color: #c62828;
   font-weight: 600;
 }
-.confirm-reopen {
+.prompt {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

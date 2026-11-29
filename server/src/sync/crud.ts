@@ -154,13 +154,16 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
   },
 
   [OperationName.completeTask](entries) {
-    // The completed task comes first; then the client's own copy of the next occurrence of a repeating task,
-    // which the server works out for itself.
-    const [completion, ...successor] = entries;
+    // The completed task comes first; then the client's own copy of completing the tasks beneath it and of the
+    // next occurrence of a repeating task, which the server works out for itself.
+    const [completion, ...rest] = entries;
     const { id, data } = onlyUpdate(completion ? [completion] : [], 'tasks', ['completed_at']);
     if (typeof data.completed_at !== 'string') throw new Malformed('A completion must set when the task was completed.');
-    if (successor.some((entry) => entry.op !== 'PUT' || (entry.table !== 'tasks' && entry.table !== 'task_tags'))) {
-      throw new Malformed('A completion only adds the next occurrence and its tags.');
+    for (const entry of rest) {
+      if (entry.op === 'PUT' && (entry.table === 'tasks' || entry.table === 'task_tags')) continue;
+      if (entry.op !== 'PATCH' || entry.table !== 'tasks' || typeof onlyColumns(entry, ['completed_at']).completed_at !== 'string') {
+        throw new Malformed('A completion only completes the tasks beneath it and adds the next occurrence.');
+      }
     }
     return { taskId: id, completedAt: data.completed_at };
   },

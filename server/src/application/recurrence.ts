@@ -69,7 +69,7 @@ const tagIdsOf = async (mutations: Mutations, taskId: string) =>
   (await mutations.list('task_tag', { column: 'task_id', value: taskId })).map((link) => link.tag_id as string);
 
 /** Every task beneath a task, to any depth, among the tasks of its project. */
-function beneathOf(taskId: string, tasks: readonly Row[]): Row[] {
+export function beneathOf(taskId: string, tasks: readonly Row[]): Row[] {
   const found: Row[] = [];
   const queue = [taskId];
   for (let id = queue.shift(); id !== undefined; id = queue.shift()) {

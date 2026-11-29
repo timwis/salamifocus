@@ -140,7 +140,7 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 | P | Edit the task's project |
 | T | Edit the task's tags |
 | F | Flag the task, or take its flag away if it is flagged. A flag says you intend to do the task now; it stays while the task is deferred or blocked, and the tasks beneath it are not flagged with it. Flagged rows show an orange flag at their end, which can be clicked to do the same |
-| Space | Complete the task. It leaves the outline (except under Everything) and the row now in its place becomes current. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |
+| Space | Complete the task. It leaves the outline (except under Everything) and the row now in its place becomes current. With unfinished tasks beneath it, you are asked first, then they are all completed together (Enter) or nothing is (Escape); the question says how many repeating tasks among them will stop repeating. Marking it unfinished again leaves those completed. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |
 | Alt+↑ / Alt+↓ | Move the task, with its children, up or down among its siblings. The order is for your reading only; it never makes one task wait for another |
 | Alt+→ | Indent: make the task a prerequisite of the task above it at the same level (it becomes that task's last child). Its own children come with it |
 | Alt+← | Outdent: move the task out of its parent, to just after it. Its own children come with it |
@@ -174,7 +174,7 @@ The task's fields, in order: title, project, tags, defer until, due, repeat, the
 
 ### Repeating tasks
 
-A task can repeat monthly. Its row says **Repeats monthly** or **Repeats monthly after completion**, and completing it creates the next occurrence just after it, so the completed one stays under Everything with when it was done. The next occurrence has the same title, note, project, parent task, tags and repeat, and an unfinished copy of each task beneath it, but not the flag.
+A task can repeat monthly. Its row says **Repeats monthly** or **Repeats monthly after completion**, and completing it creates the next occurrence just after it, so the completed one stays under Everything with when it was done. The next occurrence has the same title, note, project, parent task, tags and repeat, and an unfinished copy of each task beneath it, but not the flag. Completing a task that does not repeat ends the repeats beneath it: no next occurrence is made inside finished work.
 
 - **Monthly on schedule** keeps the day of the month however late an occurrence is done: rent due on the 15th and paid on the 18th is next due on the 15th. Months missed entirely are skipped, not owed: the next occurrence is the first date on the schedule after the day it was done. A day that a month does not have falls on its last day, and later months go back to it (31 Jan, 28 Feb, 31 Mar).
 - **Monthly after completion** counts a month from the day it was done, at the same time of day.

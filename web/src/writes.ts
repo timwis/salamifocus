@@ -51,13 +51,41 @@ export function editTaskNote(taskId: string, note: string) {
   return write(OperationName.editTaskNote, 'UPDATE tasks SET note = ?, _metadata = ? WHERE id = ?', (m) => [note, m, taskId]);
 }
 
-/** Completes a task. Completing a repeating one creates its next occurrence, in the same operation. */
-export function completeTask(taskId: string) {
+/** The unfinished work that would be finished along with something. */
+export interface Inside {
+  unfinished: number;
+  /** How many of those repeat, and would stop. */
+  repeating: number;
+}
+
+/** The unfinished tasks beneath a task, as the server works them out. */
+const openBeneath = (tx: Transaction, taskId: string) =>
+  tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(
+    `WITH RECURSIVE beneath(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT t.id FROM tasks t JOIN beneath b ON t.parent_id = b.id)
+     SELECT id, repeat_mode FROM tasks WHERE id IN (SELECT id FROM beneath) AND id != ? AND completed_at IS NULL`,
+    [taskId, taskId],
+  );
+
+/**
+ * Completes a task and the unfinished tasks beneath it, in one operation; completing a repeating one creates its
+ * next occurrence. With tasks beneath it and no `confirmed`, nothing is written and this says what there is.
+ */
+export function completeTask(taskId: string, confirmed = false): Promise<Inside | null> {
   const metadata = operationMetadata(OperationName.completeTask);
   const completedAt = new Date().toISOString();
   return db.writeTransaction(async (tx) => {
-    await tx.execute('UPDATE tasks SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, taskId]);
+    const beneath = await openBeneath(tx, taskId);
+    if (beneath.length > 0 && !confirmed) {
+      const task = await tx.getOptional<{ repeat_mode: RepeatMode | null }>('SELECT repeat_mode FROM tasks WHERE id = ?', [taskId]);
+      // A repeating task carries the repeats beneath it on in its next occurrence.
+      return { unfinished: beneath.length, repeating: task?.repeat_mode ? 0 : beneath.filter((t) => t.repeat_mode).length };
+    }
+    // The task itself comes first: the server reads the operation from it.
+    for (const id of [taskId, ...beneath.map((t) => t.id)]) {
+      await tx.execute('UPDATE tasks SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, id]);
+    }
     await createSuccessor(tx, taskId, completedAt, metadata);
+    return null;
   });
 }
 

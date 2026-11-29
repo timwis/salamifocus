@@ -124,8 +124,6 @@ describe('monthly recurrence', () => {
         ['Service the car', 1, ['blocked']],
         ['Book the garage', 2, []],
         ['Check the tyres', 2, []],
-        // Still unfinished beneath the completed occurrence, so shown where it was.
-        ['Check the tyres', 1, []],
       ],
     );
   });
@@ -149,8 +147,6 @@ describe('monthly recurrence', () => {
       [
         ['Service the car', 1, '2027-01-31T17:00:00.000Z'],
         ['Check the tyres', 2, '2027-01-20T17:00:00.000Z'],
-        // December's, still to do beneath the completed occurrence.
-        ['Check the tyres', 1, '2026-12-20T17:00:00.000Z'],
       ],
     );
   });
@@ -205,7 +201,8 @@ describe('monthly recurrence', () => {
       everything?.tasks.map((t) => [t.title, t.completedAt]),
       [
         ['Pay the rent', null],
-        ['Check the statement', null],
+        // Completed with it, which reopening it does not take back.
+        ['Check the statement', '2026-11-15T09:00:00.000Z'],
       ],
     );
     const removal = (await h.application.history(next)).at(-1);
@@ -216,7 +213,7 @@ describe('monthly recurrence', () => {
     assert.equal((await h.application.task(next))?.dueAt, '2026-12-15T17:00:00.000Z');
   });
 
-  it('reopening a repeating task beneath a repeating one takes away both their untouched next occurrences', async () => {
+  it('reopening a repeating task beneath a completed repeating one keeps an occurrence completed along with that one', async () => {
     const car = await project('Car');
     const service = await addTask(car, 'Service the car');
     await perform(OperationName.setTaskDue, { taskId: service, dueAt: '2026-11-30T17:00:00.000Z' });
@@ -238,6 +235,8 @@ describe('monthly recurrence', () => {
         ['Service the car', 1, null],
         ['Check the tyres', 2, '2026-11-20T09:00:00.000Z'],
         ['Check the tyres', 2, null],
+        // January's was completed with the service, so it is no longer untouched; the service's next occurrence was.
+        ['Check the tyres', 2, '2026-11-30T09:00:00.000Z'],
       ],
     );
   });

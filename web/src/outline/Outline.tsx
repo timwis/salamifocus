@@ -11,12 +11,14 @@ import {
   Unavailable,
   Visibility,
 } from '@salamifocus/domain';
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
+import { complete, reopen, type Question } from '../lifecycle.ts';
+import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
-import { completeTask, createTask, nestTask, reopenTask, reorderTask, toggleTaskFlag } from '../writes.ts';
+import { createTask, nestTask, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
 import { repeatLabel } from './RepeatField.tsx';
 import { TaskEditor, type Field } from './TaskEditor.tsx';
@@ -70,7 +72,6 @@ type Editing =
   | { mode: 'draft'; groupId: string; parentId: string | null; depth: number; after: string | null; before: string | null; returnTo: string | null };
 
 const EMPTY = 'empty';
-const CONFIRM_REOPEN = 'confirm-reopen';
 const headingKey = (group: OutlineGroup) => `group:${group.id}`;
 const taskKey = (group: OutlineGroup, taskId: string) => `${group.id}/${taskId}`;
 const hasHeadingRow = (group: OutlineGroup) => group.heading !== null && !group.section;
@@ -144,9 +145,8 @@ export function Outline({
       }),
   );
   const [editing, setEditing] = useState<Editing | null>(null);
-  // A repeating task being reopened whose next occurrence has been changed since: both are kept, if the user agrees.
-  // `above` names the completed task it is beneath, reopened with it, when the changed next occurrence is that one's.
-  const [confirmingReopen, setConfirmingReopen] = useState<{ rowKey: string; taskId: string; above: string | null } | null>(null);
+  // Something to agree to before an action goes ahead, asked on the row it is about.
+  const [asking, setAsking] = useState<{ rowKey: string; question: Question } | null>(null);
   const focused = rows[current.index] ?? null;
   // Rows change when a defer or due date passes, with nothing in the data changing.
   const now = useNow(groups.flatMap((g) => [g.project?.deferUntil, g.project?.dueAt, ...g.tasks.flatMap((t) => [t.deferredUntil, t.dueBy])]));
@@ -156,33 +156,37 @@ export function Outline({
   useEffect(() => {
     if (editedTaskGone) setEditing(null);
   }, [editedTaskGone]);
-  // So can the task a reopen prompt is asking about, which takes the prompt with it.
-  const confirmedTaskGone = confirmingReopen !== null && !rows.some((r) => r.key === confirmingReopen.rowKey);
+  // So can the row a question is about, which takes the question with it.
+  const askedRowGone = asking !== null && !rows.some((r) => r.key === asking.rowKey);
   useEffect(() => {
-    if (confirmedTaskGone) setConfirmingReopen(null);
-  }, [confirmedTaskGone]);
+    if (askedRowGone) setAsking(null);
+  }, [askedRowGone]);
   const editedTaskId = editing?.mode === 'task' ? editing.taskId : null;
   useEffect(() => onEditing?.(editedTaskId), [onEditing, editedTaskId]);
-  const roving = useRovingFocus<HTMLDivElement>(confirmingReopen ? CONFIRM_REOPEN : editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));
+  const roving = useRovingFocus<HTMLDivElement>(asking ? PROMPT : editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));
+
+  /** Runs an action on a row, asking what it needs to first. */
+  async function act(rowKey: string, action: Promise<Question | null>) {
+    const question = await action;
+    if (!question) return;
+    roving.claim();
+    current.set(rowKey);
+    setAsking({ rowKey, question });
+  }
+
+  function answer(run: Question['choices'][number]['run'] | null) {
+    if (!asking) return;
+    setAsking(null);
+    roving.claim();
+    current.set(asking.rowKey);
+    if (run) void act(asking.rowKey, run());
+  }
+
+  const prompt = (rowKey: string) =>
+    asking?.rowKey === rowKey && <Prompt question={asking.question} onAnswer={answer} onLeave={() => setAsking(null)} />;
 
   /** Completes an unfinished task, or marks a completed one (shown under Everything) unfinished again. */
-  async function toggleCompletion(key: string, task: OutlineTask) {
-    if (!task.completedAt) return completeTask(task.id);
-    const { changed } = await reopenTask(task.id);
-    if (changed) {
-      roving.claim();
-      current.set(key);
-      setConfirmingReopen({ rowKey: key, taskId: task.id, above: changed.taskId === task.id ? null : changed.title });
-    }
-  }
-
-  function finishReopen(keepBoth: boolean) {
-    if (!confirmingReopen) return;
-    setConfirmingReopen(null);
-    roving.claim();
-    current.set(confirmingReopen.rowKey);
-    if (keepBoth) void reopenTask(confirmingReopen.taskId, true);
-  }
+  const toggleCompletion = (key: string, task: OutlineTask) => act(key, task.completedAt ? reopen(task) : complete(task));
 
   function focusRow(index: number) {
     const row = rows[Math.max(0, Math.min(index, rows.length - 1))];
@@ -455,9 +459,7 @@ export function Outline({
                           ))}
                         </span>
                       )}
-                      {confirmingReopen?.rowKey === key && (
-                        <ConfirmReopen above={confirmingReopen.above} onDone={finishReopen} onLeave={() => setConfirmingReopen(null)} />
-                      )}
+                      {prompt(key)}
                     </div>
                     {task.note ? <span className="note-mark" role="img" aria-label="Has a note" title={task.note} /> : null}
                     <button
@@ -568,45 +570,6 @@ function withSections(groups: readonly OutlineGroup[], rendered: readonly ReactN
     );
   }
   return out;
-}
-
-/**
- * Asks before reopening a repeating task whose next occurrence has been changed, which is then kept as well. The
- * task may be one the reopened task is beneath, named by `above`.
- */
-function ConfirmReopen({ above, onDone, onLeave }: { above: string | null; onDone: (keepBoth: boolean) => void; onLeave: () => void }) {
-  const id = useId();
-  return (
-    <div
-      role="alertdialog"
-      aria-labelledby={id}
-      className="confirm-reopen"
-      // Roving focus moves into it once, then leaves Tab between its buttons alone.
-      data-holds-focus
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === 'Escape') onDone(false);
-      }}
-      onBlur={(event: FocusEvent) => {
-        const next = event.relatedTarget as Node | null;
-        if (next && !event.currentTarget.contains(next)) onLeave();
-      }}
-    >
-      <span id={id}>
-        {above === null
-          ? 'Its next occurrence has been changed since, so it will stay. Reopen this one as well?'
-          : `This reopens “${above}” too, whose next occurrence has been changed since, so it will stay. Reopen them as well?`}
-      </span>
-      <button type="button" data-key={CONFIRM_REOPEN} onClick={() => onDone(true)}>
-        Reopen and keep both
-      </button>
-      <button type="button" onClick={() => onDone(false)}>
-        Cancel
-      </button>
-    </div>
-  );
 }
 
 const indentBy = (depth: number) => (depth > 1 ? { paddingLeft: `${0.5 + (depth - 1) * 1.5}rem` } : undefined);

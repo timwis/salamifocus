@@ -267,6 +267,28 @@ describe('uploading a client transaction', () => {
     assert.equal(rejected?.code, 'malformed_operation');
   });
 
+  it('completes a task with the tasks beneath it, the client sending its own copy of completing them', async () => {
+    const projectId = crypto.randomUUID();
+    const [parent, child] = [crypto.randomUUID(), crypto.randomUUID()];
+    const create = (taskId: string, parentId: string | null) => ({
+      op: 'PUT',
+      table: 'tasks',
+      id: taskId,
+      data: { title: 'Lay the floor', project_id: projectId, parent_id: parentId, position: 'a0', created_at: '2026-11-13T10:00:00.000Z' },
+      metadata: operationMetadata(OperationName.createTask),
+    });
+    await upload([{ op: 'PUT', table: 'projects', id: projectId, data: { name: 'Landing', kind: 'project', folder_id: null, position: 'a0' }, metadata: operationMetadata(OperationName.createProject) }]);
+    await upload([create(parent, null)]);
+    await upload([create(child, parent)]);
+
+    const metadata = operationMetadata(OperationName.completeTask);
+    const completed = (taskId: string) => ({ op: 'PATCH', table: 'tasks', id: taskId, data: { completed_at: '2026-11-14T15:30:00.000Z' }, metadata });
+    const results = await upload([completed(parent), completed(child)]);
+
+    assert.deepEqual(results.map((r) => r.outcome), ['applied']);
+    assert.equal((await h.application.task(child))?.completedAt, '2026-11-14T15:30:00.000Z');
+  });
+
   it('reopens a task with the completed tasks it is beneath, the client sending its own copy of reopening them', async () => {
     const projectId = crypto.randomUUID();
     const [parent, child] = [crypto.randomUUID(), crypto.randomUUID()];
