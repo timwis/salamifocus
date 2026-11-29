@@ -31,6 +31,8 @@ export function Prompt({
       onMouseDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
+        // A key still held from asking must not answer: a repeat of Enter clicks, and so does releasing a repeated Space.
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) return event.preventDefault();
         if (event.key === 'Escape') onAnswer(null);
       }}
       onBlur={(event: FocusEvent) => {

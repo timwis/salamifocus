@@ -40,8 +40,13 @@ test('completing a task with unfinished tasks beneath it asks once, then complet
   await expect(rows.first()).toBeFocused();
   await expect(rows).toHaveCount(3);
 
-  await page.keyboard.press('Space');
+  // Space held a moment too long, repeating once the question has focus, does not answer it.
+  await page.keyboard.down('Space');
   await expect(prompt(page).getByRole('button', { name: 'Complete all' })).toBeFocused();
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(prompt(page).getByRole('button', { name: 'Complete all' })).toBeFocused();
+  await expect(rows).toHaveCount(3);
   await page.keyboard.press('Enter');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toBeFocused();
