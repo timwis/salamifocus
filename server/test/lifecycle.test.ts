@@ -491,4 +491,17 @@ describe('deleting a tag', () => {
     assert.equal(await deleteTag(people), 'applied');
     assert.equal(await deleteTag(crypto.randomUUID()), 'not_found');
   });
+
+  it('keeps a task added under it on another device, without the tag', async () => {
+    const [gone, kept] = [await tag('Phone'), await tag('Errands')];
+    await deleteTag(gone);
+    const taskId = crypto.randomUUID();
+    const tags = [gone, kept].map((tagId) => ({ taskTagId: crypto.randomUUID(), tagId }));
+
+    const outcome = await perform(OperationName.createTask, { taskId, projectId: null, title: 'Call the plumber', position: null, createdAt: at, tags });
+
+    assert.equal(outcome, 'applied');
+    assert.deepEqual((await h.application.task(taskId))?.tags.map((t) => t.id), [kept]);
+    assert.equal((await h.application.inbox()).some((entry) => entry.id === taskId), true);
+  });
 });

@@ -153,7 +153,11 @@ export const createTask: OperationDefinition<CreateTaskArgs> = {
       position,
       created_at: createdAt,
     });
-    for (const link of tags) await addTaskTag(mutations, taskId, link);
+    for (const link of tags) {
+      // A tag deleted on another device is left off rather than losing the task with it; it waits in the Inbox.
+      if ((await mutations.read('tag', link.tagId))?.deleted_at) continue;
+      await addTaskTag(mutations, taskId, link);
+    }
   },
 };
 
