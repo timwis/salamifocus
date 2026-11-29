@@ -117,6 +117,8 @@ test('the current task is remembered while another project is selected, and is c
   await signIn(page);
   await openProjectsAt(page, projectId, `Worktop ${run}`);
   const order = page.getByRole('main').getByRole('listitem').filter({ hasText: `Order the worktop ${run}` });
+  // The sidebar can show before the tasks have loaded, and arrow keys pressed then go nowhere.
+  await expect(order).toBeVisible();
 
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
