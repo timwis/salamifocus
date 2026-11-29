@@ -50,15 +50,17 @@ export function ProjectField({
   const [naming, setNaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
-  // The current project stays listed, so typing its name finds it rather than reporting it missing.
+  // The current project stays listed, even once completed or dropped, so typing its name finds it rather than offering a second.
+  const current = value === null ? undefined : projects.byId.get(value);
+  const listed = current && !projects.open.includes(current) ? [...projects.open, current] : projects.open;
   const existing = bestMatches(
-    projects.open,
+    listed,
     query,
     (p) => p.project.name,
     (p) => pathText(p.path),
   );
   const name = normaliseName(query);
-  const taken = projects.open.some((p) => p.project.name.toLowerCase() === name.toLowerCase());
+  const taken = listed.some((p) => p.project.name.toLowerCase() === name.toLowerCase());
   const projectOptions: ProjectOption[] = [
     ...existing.map((placed) => ({ kind: 'existing' as const, placed })),
     ...(nameProblem(name) || taken ? [] : [{ kind: 'new' as const, name }]),

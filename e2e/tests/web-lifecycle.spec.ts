@@ -196,8 +196,17 @@ test('D drops a project from the sidebar or its heading, and Everything brings i
   await expect(heading).toContainText(boat);
   await expect(rows.first()).toContainText('Dropped');
 
-  // Restored from the heading, and dropped there again.
+  // Editing a task in it, its name finds it rather than offering to create another.
   await page.keyboard.press('Tab');
+  await page.keyboard.press('End');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('p');
+  await page.keyboard.type(boat);
+  await expect(page.getByRole('option')).toHaveText([boat]);
+  await page.keyboard.press('Escape');
+  await expect(rows.first()).toBeFocused();
+
+  // Restored from the heading, and dropped there again.
   await page.keyboard.press('Home');
   await expect(heading).toBeFocused();
   await page.keyboard.press('d');
