@@ -24,13 +24,13 @@ The web client is meant to be used from the keyboard. This is the reference for 
 | 7 | Go to Forecast |
 | 8 | Go to Agendas (focus goes to the sidebar) |
 | Tab / Shift+Tab | Next / previous region |
-| V / Shift+V | In Projects, Tags, Flagged and Agendas: show the next / previous of **Available**, **Remaining** and **Everything** (see [Visibility](#visibility)) |
+| V / Shift+V | In Inbox, Projects, Tags, Flagged and Agendas: show the next / previous of **Available**, **Remaining** and **Everything** (see [Visibility](#visibility)) |
 | C | Capture to the Inbox without leaving where you are. Enter saves and clears the box for the next one; Enter on an empty box or Escape closes it, and focus goes back where it was. The **+ Capture** button does the same |
 | , | Settings: choose the folder Actionable — Personal and Actionable — Work each show, and the People tag for Agendas. A choice is saved as soon as it is made; Escape or **Done** closes Settings and focus goes back where it was. The **Settings** button does the same |
 
 ## Visibility
 
-Projects, Tags, Flagged and Agendas can show more or less of the system. The choice is shown above the outline, kept in the address (so a reload keeps it), and remembered for each perspective while the app is open. Flagged starts at Available, the others at Remaining.
+Inbox, Projects, Tags, Flagged and Agendas can show more or less of the system. The choice is shown above the outline, kept in the address (so a reload keeps it), and remembered for each perspective while the app is open. Flagged starts at Available, the others at Remaining. In the Inbox, Everything shows the completed and dropped tasks that never got a project or a tag, so one dropped there can still be found and restored.
 
 - **Available**: only tasks that can be worked on now. Blocked and deferred tasks, and tasks in paused projects, are left out; a deferred task joins when its date arrives. A prerequisite whose parent is left out is shown where the parent was. Since only part of each project is shown, Alt+arrows do nothing here, a new task goes at the end of its project, and a paused or deferred project takes no new tasks (they would not be shown). A task you are editing stays until you stop, even when an edit (such as a defer date) means it is no longer available.
 - **Remaining**: every unfinished task, blocked and deferred ones and those in paused projects included.

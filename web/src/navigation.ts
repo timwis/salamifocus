@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 
 // Each has a fixed digit key, following the spec's order of perspectives.
 export const perspectives = [
-  { id: 'inbox', key: '1', name: 'Inbox', visibility: null, sidebar: false },
+  { id: 'inbox', key: '1', name: 'Inbox', visibility: Visibility.remaining, sidebar: false },
   { id: 'projects', key: '2', name: 'Projects', visibility: Visibility.remaining, sidebar: true },
   { id: 'tags', key: '3', name: 'Tags', visibility: Visibility.remaining, sidebar: true },
   // Actionable — Personal and Actionable — Work; they show available tasks only.

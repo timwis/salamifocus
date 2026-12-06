@@ -429,3 +429,29 @@ test('a project hidden as dropped keeps its place while others are added and mov
   await page.keyboard.press('v');
   await expect.poll(order).toEqual(['Third', 'First', 'Second']);
 });
+
+test('a task dropped from the Inbox shows under Everything there, and can be restored', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  await signIn(page);
+  const { taskId } = await phone.capture(`learn the oboe ${run}`);
+  const inbox = page.getByRole('list', { name: 'Inbox' }).getByRole('listitem');
+  const oboe = inbox.filter({ hasText: `learn the oboe ${run}` });
+  await expect(oboe).toBeVisible();
+  await page.keyboard.press('1');
+  await page.keyboard.press('End');
+  await expect(oboe).toBeFocused();
+
+  await page.keyboard.press('d');
+  await expect(oboe).toHaveCount(0);
+  await expect.poll(async () => (await server.task(taskId))?.droppedAt ?? null).not.toBeNull();
+
+  await page.keyboard.press('v');
+  await expect(page.getByRole('radio', { name: 'Everything' })).toBeChecked();
+  await expect(page).toHaveURL(/\/inbox\?show=everything$/);
+  await expect(oboe).toContainText('Dropped');
+  // It was current when it left, so it is current again now it is back.
+  await expect(oboe).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(oboe).not.toContainText('Dropped');
+  await expect.poll(async () => (await server.task(taskId))?.droppedAt).toBeNull();
+});

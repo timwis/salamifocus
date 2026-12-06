@@ -8,8 +8,8 @@ import type { Sql } from '../src/db.ts';
 type Row = Record<string, unknown> & { id: string };
 
 export interface ExpectedPerspective {
-  perspective: 'projects' | 'tags' | 'flagged' | 'personal' | 'work' | 'agendas' | 'forecast';
-  /** Flagged and Forecast have no sidebar, so nothing to select. */
+  perspective: 'inbox' | 'projects' | 'tags' | 'flagged' | 'personal' | 'work' | 'agendas' | 'forecast';
+  /** Inbox, Flagged and Forecast have no sidebar, so nothing to select. */
   selection: string[];
   /** Absent means the perspective's default: Remaining, or Available for Flagged. */
   visibility?: Visibility;

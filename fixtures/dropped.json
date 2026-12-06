@@ -500,6 +500,174 @@
           }
         ]
       }
+    },
+    {
+      "name": "The Inbox shows what was completed or dropped there only under Everything, and never what was deleted",
+      "clock": "2026-11-16T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "garden",
+            "name": "Garden",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tags": [
+          {
+            "id": "outside",
+            "name": "Outside",
+            "parent_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "oboe",
+            "title": "Learn the oboe",
+            "project_id": null,
+            "parent_id": null,
+            "position": null,
+            "created_at": "2026-11-10T09:00:00.000Z",
+            "completed_at": null,
+            "dropped_at": "2026-11-14T15:30:00.000Z"
+          },
+          {
+            "id": "milk",
+            "title": "Buy oat milk",
+            "project_id": null,
+            "parent_id": null,
+            "position": null,
+            "created_at": "2026-11-10T10:00:00.000Z",
+            "completed_at": "2026-11-12T09:00:00.000Z"
+          },
+          {
+            "id": "call",
+            "title": "Call the garage",
+            "project_id": null,
+            "parent_id": null,
+            "position": null,
+            "created_at": "2026-11-10T11:00:00.000Z",
+            "completed_at": null
+          },
+          {
+            "id": "later",
+            "title": "Book a holiday",
+            "project_id": null,
+            "parent_id": null,
+            "position": null,
+            "created_at": "2026-11-10T12:00:00.000Z",
+            "completed_at": null,
+            "defer_until": "2026-11-30T00:00:00.000Z"
+          },
+          {
+            "id": "stray",
+            "title": "A stray thought",
+            "project_id": null,
+            "parent_id": null,
+            "position": null,
+            "created_at": "2026-11-10T13:00:00.000Z",
+            "completed_at": null,
+            "deleted_at": "2026-11-15T09:00:00.000Z"
+          },
+          {
+            "id": "weed",
+            "title": "Weed the beds",
+            "project_id": "garden",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-11-10T14:00:00.000Z",
+            "completed_at": "2026-11-13T09:00:00.000Z"
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "weed-outside",
+            "task_id": "weed",
+            "tag_id": "outside"
+          }
+        ]
+      },
+      "expect": {
+        "unavailable": {
+          "oboe": [
+            "dropped"
+          ],
+          "milk": [
+            "completed"
+          ],
+          "call": [],
+          "later": [
+            "deferred"
+          ]
+        },
+        "perspectives": [
+          {
+            "perspective": "inbox",
+            "selection": [],
+            "visibility": "available",
+            "groups": [
+              {
+                "id": "inbox",
+                "tasks": [
+                  {
+                    "id": "call",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "inbox",
+            "selection": [],
+            "groups": [
+              {
+                "id": "inbox",
+                "tasks": [
+                  {
+                    "id": "call",
+                    "depth": 1
+                  },
+                  {
+                    "id": "later",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "inbox",
+            "selection": [],
+            "visibility": "everything",
+            "groups": [
+              {
+                "id": "inbox",
+                "tasks": [
+                  {
+                    "id": "oboe",
+                    "depth": 1
+                  },
+                  {
+                    "id": "milk",
+                    "depth": 1
+                  },
+                  {
+                    "id": "call",
+                    "depth": 1
+                  },
+                  {
+                    "id": "later",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

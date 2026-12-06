@@ -27,6 +27,9 @@ export interface InboxEntry {
   id: string;
   title: string;
   createdAt: string;
+  completedAt: string | null;
+  /** When it was dropped, itself or with something it is in, or null. */
+  droppedAt: string | null;
 }
 
 export interface TaskView {

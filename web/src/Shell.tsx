@@ -161,7 +161,7 @@ export function Shell() {
             ) : place.perspective === 'agendas' ? (
               <AgendasPerspective place={place} />
             ) : (
-              <Inbox />
+              <Inbox place={place} />
             )}
           </div>
           {capturing && <CaptureBox onClose={endCapture} />}

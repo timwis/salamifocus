@@ -46,6 +46,11 @@ async function shown(expected: ExpectedPerspective, ids: Ids, example: Example):
       sidebar: entries(sidebar, 1),
     };
   }
+  if (expected.perspective === 'inbox') {
+    // Every task in the database that lacks a project or a tag is listed, so those other examples seeded are left out.
+    const tasks = (await h.application.inbox(expected.visibility)).filter((t) => ids.name(t.id) !== undefined);
+    return { groups: [{ id: 'inbox', tasks: tasks.map((t) => ({ id: name(t.id), depth: 1 })) }] };
+  }
   if (expected.perspective === 'flagged') {
     // Every flagged task in the database is listed, so those other examples seeded are left out.
     const tasks = (await h.application.flagged(expected.visibility)).filter((t) => ids.name(t.id) !== undefined);

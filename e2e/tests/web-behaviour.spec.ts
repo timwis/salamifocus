@@ -83,8 +83,8 @@ for (const { scenario, file, examples } of loadScenarios()) {
             for (const perspective of example.expect.perspectives) {
               const show = perspective.visibility ? `?show=${perspective.visibility}` : '';
               await page.goto(`/${perspective.perspective}/${perspective.selection.map((id) => (id === untaggedId ? id : ids.uuid(id))).join(',')}${show}`);
-              // Flagged and Forecast list every flagged or dated task, and other tests share this database, so only the example's own are compared.
-              const onlySeeded = perspective.perspective === 'flagged' || perspective.perspective === 'forecast';
+              // Inbox, Flagged and Forecast list tasks from the whole database, which other tests share, so only the example's own are compared.
+              const onlySeeded = ['inbox', 'flagged', 'forecast'].includes(perspective.perspective);
               if (perspective.perspective === 'forecast') {
                 const { sections, groups } = perspective;
                 await expect.poll(() => shownForecast(page, ids)).toEqual({ sections, groups });

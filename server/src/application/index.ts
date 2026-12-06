@@ -9,7 +9,7 @@ import {
   flaggedCondition,
   forecastView,
   groupByTag,
-  inboxCondition,
+  inboxConditionFor,
   outlineTasks,
   peopleIn,
   peopleTagColumn,
@@ -149,10 +149,19 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     }) as Promise<OperationResult>;
   }
 
-  /** Unfinished tasks still lacking a project or a tag, oldest first. */
-  async function inbox(): Promise<InboxEntry[]> {
-    return sql<InboxEntry[]>`
-      SELECT t.id, t.title, t.created_at AS "createdAt" FROM tasks t WHERE ${sql.unsafe(inboxCondition)} ORDER BY t.created_at, t.id`;
+  /**
+   * Tasks still lacking a project or a tag, oldest first: by default every unfinished one, and under Everything
+   * completed and dropped ones too.
+   */
+  async function inbox(visibility: Visibility = Visibility.remaining): Promise<InboxEntry[]> {
+    const now = clock();
+    const rows = await sql<(InboxEntry & { unfinishedChildren: number; deferredUntil: string | null; projectStatus: string | null })[]>`
+      SELECT t.id, t.title, t.created_at AS "createdAt", t.completed_at AS "completedAt",
+             ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${projectStatus(sql)}
+      FROM tasks t WHERE ${sql.unsafe(inboxConditionFor(visibility))} ORDER BY t.created_at, t.id`;
+    return rows
+      .filter((row) => shownUnder(visibility, unavailability(row, now)))
+      .map(({ id, title, createdAt, completedAt, droppedAt }) => ({ id, title, createdAt, completedAt, droppedAt }));
   }
 
   /** Folders, projects and single-action lists as the Projects sidebar nests them. */

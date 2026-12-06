@@ -18,7 +18,7 @@ describe('capturing text', () => {
     const inbox = await h.application.inbox();
     assert.deepEqual(
       inbox.find((entry) => entry.id === capture.taskId),
-      { id: capture.taskId, title: 'Buy oat milk', createdAt: '2026-11-13T08:30:00.000Z' },
+      { id: capture.taskId, title: 'Buy oat milk', createdAt: '2026-11-13T08:30:00.000Z', completedAt: null, droppedAt: null },
     );
   });
 
