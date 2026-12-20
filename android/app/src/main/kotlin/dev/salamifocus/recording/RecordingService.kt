@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
+import dev.salamifocus.data.UnaddedRecording
 import dev.salamifocus.ui.MainActivity
 import dev.salamifocus.ui.RecordActivity
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -113,10 +115,13 @@ class RecordingService : Service() {
         recording = app.scope.launch(Dispatchers.Main.immediate) {
             // The last recording may still be being saved.
             previous?.join()
+            val new = app.recordings.create()
+            // Not uploaded until it is finished and saved, even if another recording finishes first.
+            app.recordings.beingRecorded.update { it + new.captureId }
             try {
-                record(stop)
+                record(stop, new)
             } finally {
-                app.recordings.beingRecorded.value = null
+                app.recordings.beingRecorded.update { it - new.captureId }
             }
             if (this@RecordingService.stop === stop) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -125,7 +130,7 @@ class RecordingService : Service() {
         }
     }
 
-    private suspend fun record(stop: CompletableDeferred<Stop>) {
+    private suspend fun record(stop: CompletableDeferred<Stop>, new: UnaddedRecording) {
         // A newer recording may be waiting for this one to be saved, and its state then stands.
         fun publish(state: RecordingState) {
             if (this.stop === stop) app.recordingState.value = state
@@ -138,9 +143,6 @@ class RecordingService : Service() {
         }
 
         publish(RecordingState.Starting)
-        val new = app.recordings.create()
-        // Not uploaded until it is finished and saved.
-        app.recordings.beingRecorded.value = new.captureId
         val recorder = try {
             startRecorder(new.file, onInterrupted = { stop.complete(Stop(interruption = it)) })
         } catch (e: Exception) {

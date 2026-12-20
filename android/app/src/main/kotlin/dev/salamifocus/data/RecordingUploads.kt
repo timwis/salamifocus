@@ -48,7 +48,7 @@ class RecordingUploads(
             recordings.beingRecorded,
             // A recording can reach its place after its capture's row.
             recordings.kept,
-        ) { ids, beingRecorded, _ -> ids.filter { it != beingRecorded && recordings.file(it).exists() }.toSet() }
+        ) { ids, beingRecorded, _ -> ids.filter { it !in beingRecorded && recordings.file(it).exists() }.toSet() }
 
     /** Whether the server holds a capture's recording, starting from the database's current answer. */
     fun uploaded(captureId: String): Flow<Boolean> =
