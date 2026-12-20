@@ -35,7 +35,9 @@ export const schema = new Schema({
     },
     { ...synced, indexes: { parent: ['parent_id'] } },
   ),
-  captures: new Table({ task_id: column.text, text: column.text, captured_at: column.text }, synced),
+  captures: new Table({ task_id: column.text, text: column.text, recording_type: column.text, captured_at: column.text }, synced),
+  // Written by the server once a voice capture's recording has arrived whole; the id is the capture's.
+  recordings: new Table({ size: column.integer, sha256: column.text, received_at: column.text }, synced),
   folders: new Table({ name: column.text, parent_id: column.text, position: column.text, deleted_at: column.text }, synced),
   projects: new Table(
     {
@@ -94,7 +96,7 @@ class Connector implements PowerSyncBackendConnector {
   }
 }
 
-async function authorisedFetch(path: string, init: RequestInit): Promise<Response> {
+export async function authorisedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = sessionToken();
   if (!token) throw new Error('Not signed in.');
   const response = await fetch(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });

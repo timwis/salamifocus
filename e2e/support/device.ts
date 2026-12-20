@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { operationMetadata, OperationName, peopleTagColumn, scopeFolderColumn, settingsId, type FolderScope, type RepeatMode } from '@salamifocus/domain';
 import { password, serverUrl } from './env.ts';
 
@@ -33,16 +34,39 @@ export class SimulatedDevice {
     return { taskId };
   }
 
-  /** A capture whose words are in a recording, which stays on the phone. */
-  async captureVoice(title: string): Promise<{ taskId: string }> {
+  /** A capture whose words are in a recording, which stays on the phone until uploadRecording. */
+  async captureVoice(title: string): Promise<{ taskId: string; captureId: string }> {
     const taskId = crypto.randomUUID();
+    const captureId = crypto.randomUUID();
     const metadata = operationMetadata(OperationName.captureVoice);
     const capturedAt = new Date().toISOString();
     await this.upload([
       { op: 'PUT', table: 'tasks', id: taskId, data: { title, created_at: capturedAt }, metadata },
-      { op: 'PUT', table: 'captures', id: crypto.randomUUID(), data: { task_id: taskId, recording_type: 'audio/aac', captured_at: capturedAt }, metadata },
+      { op: 'PUT', table: 'captures', id: captureId, data: { task_id: taskId, recording_type: 'audio/aac', captured_at: capturedAt }, metadata },
     ]);
-    return { taskId };
+    return { taskId, captureId };
+  }
+
+  /** Uploads a voice capture's recording as the phone does: in pieces, then finished with its size and SHA-256. */
+  async uploadRecording(captureId: string, audio: Uint8Array, pieces = 2): Promise<void> {
+    const url = `${serverUrl}/api/recordings/${captureId}/upload`;
+    const headers = { authorization: `Bearer ${this.token}` };
+    const size = Math.ceil(audio.byteLength / pieces);
+    for (let offset = 0; offset < audio.byteLength; offset += size) {
+      const response = await fetch(url, {
+        method: 'PATCH',
+        headers: { ...headers, 'upload-offset': String(offset), 'content-type': 'application/offset+octet-stream' },
+        body: audio.slice(offset, offset + size),
+      });
+      if (!response.ok) throw new Error(`Appending to the recording failed: ${response.status}`);
+    }
+    const sha256 = createHash('sha256').update(audio).digest('hex');
+    const finished = await fetch(`${url}/complete`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ size: audio.byteLength, sha256 }),
+    });
+    if (!finished.ok) throw new Error(`Finishing the recording failed: ${finished.status} ${await finished.text()}`);
   }
 
   async rename(taskId: string, title: string): Promise<void> {

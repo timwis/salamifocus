@@ -20,6 +20,7 @@ import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
+import { togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
 import { createTask, dropProject, nestTask, reopenProject, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
@@ -141,6 +142,8 @@ export function Outline({
   ]);
   const tags = useTags();
   const taskTags = useTaskTags();
+  const recordings = useVoiceRecordings();
+  const playback = usePlayback();
   const current = useCurrentRow(
     rows.map((r) => r.key),
     null,
@@ -354,6 +357,11 @@ export function Outline({
       case 'f':
         if (focused?.kind !== 'task') return;
         return handled(), void toggleFlag(focused.task);
+      case 'l': {
+        const recording = focused?.kind === 'task' ? recordings.get(focused.task.id) : undefined;
+        if (!recording?.arrived) return;
+        return handled(), void togglePlayback(recording.captureId);
+      }
       case 'Enter':
         if (focused?.kind === 'heading' && focused.group.project) return handled(), editProject(focused.key);
         if (focused?.kind !== 'task') return;
@@ -424,6 +432,7 @@ export function Outline({
             const pastDefer = deferred ? null : ((group.datedBy === 'defer' ? task.deferredUntil : task.deferUntil) ?? null);
             const dateOf = (kind: 'defer' | 'due', value: string) =>
               group.datedBy === kind ? describeTime(value) : describeDate(value, kind, now);
+            const recording = recordings.get(task.id);
             return (
               <li
                 key={key}
@@ -464,8 +473,9 @@ export function Outline({
                       >
                         {task.title}
                       </button>
-                      {(chips.length > 0 || task.projectName || completed || dropped || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
+                      {(recording || chips.length > 0 || task.projectName || completed || dropped || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
                         <span className="task-meta">
+                          {recording && <RecordingControl recording={recording} playing={playback.playing === recording.captureId} failed={playback.failed === recording.captureId} />}
                           {completed && <span className="completion">Completed {describeMoment(completed, now)}</span>}
                           {dropped && <span className="completion">Dropped {describeMoment(dropped, now)}</span>}
                           {blocked && (
@@ -594,6 +604,33 @@ export function Outline({
 }
 
 /** Puts each run of groups sharing a section under that section's heading, with its hint when all are empty. */
+/** Plays a voice capture's recording from its row once it has arrived, and says so while it has not. */
+function RecordingControl({ recording, playing, failed }: { recording: VoiceRecording; playing: boolean; failed: boolean }) {
+  if (!recording.arrived) return <span className="recording pending">Recording not uploaded yet</span>;
+  return (
+    <>
+      <button
+        type="button"
+        tabIndex={-1}
+        className="recording"
+        aria-keyshortcuts="L"
+        title={playing ? 'Stop playing (L)' : 'Play the recording (L)'}
+        onClick={(event) => {
+          event.stopPropagation();
+          void togglePlayback(recording.captureId);
+        }}
+      >
+        {playing ? 'Stop playing' : 'Play recording'}
+      </button>
+      {failed && (
+        <span className="recording failed" role="alert">
+          Could not play the recording
+        </span>
+      )}
+    </>
+  );
+}
+
 function withSections(groups: readonly OutlineGroup[], rendered: readonly ReactNode[]): ReactNode[] {
   const out: ReactNode[] = [];
   for (let i = 0; i < groups.length; ) {

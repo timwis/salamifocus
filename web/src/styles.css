@@ -782,3 +782,40 @@ dialog.settings .hint {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+/* A voice capture's recording, on its row and where it was captured */
+.recording {
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.35rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+.recording:hover {
+  border-color: var(--accent);
+}
+.recording.pending,
+.recording.failed {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: default;
+}
+.recording.pending {
+  color: var(--muted);
+}
+.recording.failed {
+  color: #c62828;
+}
+.captured-by-voice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.captured-by-voice audio {
+  height: 2rem;
+}

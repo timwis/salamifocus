@@ -3,6 +3,7 @@ import { normaliseNote, normaliseTitle, titleFromCapture, titleProblem, type Rep
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useFolders, useProjects } from '../projects/data.tsx';
 import type { Tags } from '../tags/data.tsx';
+import { stopPlayback, useRecordingUrl, type VoiceRecording } from '../recordings.ts';
 import { createProjectForTask, deferTask, editTaskNote, moveTask, renameTask, setTaskDue, setTaskRepeat, tagTask, untagTask } from '../writes.ts';
 import { DateField, useDateFields } from './DateField.tsx';
 import { ProjectField, type NewProject } from './ProjectField.tsx';
@@ -55,10 +56,14 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
   const [problem, setProblem] = useState<string | null>(null);
   const projects = useProjects();
   const folders = useFolders();
-  const { data: captures } = useQuery<{ text: string | null }>('SELECT text FROM captures WHERE task_id = ?', [task.id]);
+  const { data: captures } = useQuery<{ id: string; text: string | null; recording_type: string | null; arrived: number }>(
+    'SELECT c.id, c.text, c.recording_type, r.id IS NOT NULL AS arrived FROM captures c LEFT JOIN recordings r ON r.id = c.id WHERE c.task_id = ?',
+    [task.id],
+  );
   // Once the task has been reworded, the words it was captured with are still there to look back at.
-  // A voice capture has none.
+  // A voice capture has none, but its recording can be heard.
   const captured = captures[0]?.text ?? undefined;
+  const spoken = captures[0]?.recording_type ? { captureId: captures[0].id, arrived: Boolean(captures[0].arrived) } : null;
   const reworded = captured !== undefined && titleFromCapture(captured) !== normaliseTitle(title);
   const container = useRef<HTMLDivElement>(null);
   const fields = {
@@ -292,6 +297,20 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
           Captured as “{captured}”
         </p>
       )}
+      {spoken && <CapturedByVoice recording={spoken} />}
     </div>
+  );
+}
+
+function CapturedByVoice({ recording }: { recording: VoiceRecording }) {
+  const { url, failed } = useRecordingUrl(recording.arrived ? recording.captureId : null);
+  if (!recording.arrived) return <p className="captured-as">Captured by voice. The recording has not been uploaded from the phone yet.</p>;
+  if (failed) return <p className="captured-as">Captured by voice. Could not load the recording.</p>;
+  return (
+    <p className="captured-as captured-by-voice">
+      Captured by voice
+      {/* Only one recording plays at a time, so this one stops any playing from a row. */}
+      {url && <audio controls src={url} aria-label="Recording" onPlay={stopPlayback} />}
+    </p>
   );
 }
