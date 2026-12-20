@@ -8,6 +8,7 @@ streams:
     queries:
       - SELECT * FROM tasks
       - SELECT * FROM captures
+      - SELECT * FROM recordings
       - SELECT * FROM folders
       - SELECT * FROM projects
       - SELECT * FROM tags

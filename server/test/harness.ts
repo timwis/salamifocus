@@ -1,3 +1,7 @@
+import { rmSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OperationName } from '@salamifocus/domain';
 import postgres from 'postgres';
 import { createApplication, type Actor, type OperationRequest } from '../src/application/index.ts';
@@ -77,13 +81,19 @@ export async function createHttpHarness(h: Harness, overrides: { signInLimit?: {
   const { createHttpApp } = await import('../src/http/app.ts');
   const { createSigner, generateSigningKeyPem } = await import('../src/auth/signing.ts');
   const { hashPassword } = await import('../src/auth/password.ts');
+  const { RecordingStore } = await import('../src/recordings/store.ts');
   const signer = await createSigner(generateSigningKeyPem(), 'powersync');
+  const recordingsDir = await mkdtemp(join(tmpdir(), 'salamifocus-recordings-'));
+  process.once('exit', () => rmSync(recordingsDir, { recursive: true, force: true }));
+  const recordings = new RecordingStore(recordingsDir);
+  await recordings.prepare();
   const http = createHttpApp({
     application: h.application,
     sql: h.sql,
     signer,
     ownerPasswordHash: await hashPassword(testPassword),
     powersyncUrl: 'http://127.0.0.1:9',
+    recordings,
     clock: h.clock.now,
     failedSignInDelayMs: 0,
     ...overrides,
@@ -104,5 +114,5 @@ export async function createHttpHarness(h: Harness, overrides: { signInLimit?: {
     return ((await response.json()) as { token: string }).token;
   };
 
-  return { http, signer, request, signIn };
+  return { http, signer, request, signIn, recordings, recordingsDir };
 }

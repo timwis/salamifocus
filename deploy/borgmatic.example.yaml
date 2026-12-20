@@ -1,6 +1,7 @@
 # Merge into the host's borgmatic configuration. borgmatic runs on the host
 # and reaches Postgres inside its container, so Postgres publishes no port.
 # PowerSync's storage database is derived from this one and is not backed up.
+# The media directory holds the voice capture recordings.
 source_directories:
   - /path/to/media/salamifocus
 

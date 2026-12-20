@@ -60,7 +60,7 @@ To pin a build or roll back, set `VERSION=sha-<commit>` in `.env`. Migrations on
 Merge [`deploy/borgmatic.example.yaml`](../deploy/borgmatic.example.yaml) into the host's borgmatic configuration. Each run then:
 
 - takes a `pg_dump` of the `salamifocus` database by running it inside the Postgres container;
-- backs up the media directory directly.
+- backs up the media directory directly, which holds the voice capture recordings.
 
 PowerSync's storage database is not backed up, because it is rebuilt from the application database. Replication slots are not in a dump either.
 

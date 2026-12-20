@@ -81,6 +81,34 @@ export const captureVoice: OperationDefinition<CaptureVoiceArgs> = {
   },
 };
 
+export interface ReceiveRecordingArgs {
+  captureId: string;
+  size: number;
+  sha256: string;
+}
+
+/**
+ * Records that the server holds all of a voice capture's recording. It is not written by a client's sync queue: the
+ * recordings endpoint applies it once the uploaded audio is stored and checked.
+ */
+export const receiveRecording: OperationDefinition<ReceiveRecordingArgs> = {
+  name: OperationName.receiveRecording,
+  parse(input) {
+    const a = args.record(input);
+    const size = a.size;
+    const sha256 = args.text(a, 'sha256');
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) throw new Rejection('invalid_arguments', 'size must be a number of bytes.');
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Rejection('invalid_arguments', 'sha256 must be a hexadecimal SHA-256 digest.');
+    return { captureId: args.uuid(a, 'captureId'), size, sha256 };
+  },
+  async apply(mutations, { captureId, size, sha256 }) {
+    const capture = await mutations.read('capture', captureId);
+    if (!capture?.recording_type) throw new Rejection('not_found', 'There is no voice capture with that id.');
+    if (await mutations.exists('recording', captureId)) throw new Rejection('already_exists', 'That recording has already been received.');
+    await mutations.create('recording', captureId, { size, sha256, received_at: mutations.now });
+  },
+};
+
 export interface RenameTaskArgs {
   taskId: string;
   title: string;
@@ -434,7 +462,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, captureVoice, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, receiveRecording, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

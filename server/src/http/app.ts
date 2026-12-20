@@ -7,8 +7,10 @@ import { FailedSignIns } from '../auth/rate-limit.ts';
 import { createSession, findSession, revokeSession, type Session } from '../auth/sessions.ts';
 import type { Signer } from '../auth/signing.ts';
 import type { Sql } from '../db.ts';
+import type { RecordingStore } from '../recordings/store.ts';
 import { operationsFromCrud, type CrudEntry } from '../sync/crud.ts';
 import { proxyTo } from './proxy.ts';
+import { addRecordingRoutes } from './recordings.ts';
 import { serveWebClient } from './web.ts';
 
 export const owner: Actor = { type: 'user', id: 'owner' };
@@ -19,6 +21,7 @@ export interface HttpOptions {
   signer: Signer;
   ownerPasswordHash: string;
   powersyncUrl: string;
+  recordings: RecordingStore;
   /** The built web client to serve, if any. */
   webRoot?: string | null;
   clock?: () => Date;
@@ -88,6 +91,8 @@ export function createHttpApp(options: HttpOptions) {
     }
     return c.json({ results });
   });
+
+  addRecordingRoutes(http, { application, store: options.recordings, owner, requireSession });
 
   http.all('/powersync/*', proxyTo(options.powersyncUrl, '/powersync'));
   http.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

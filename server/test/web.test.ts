@@ -20,6 +20,7 @@ before(async () => {
     signer: await createSigner(generateSigningKeyPem(), 'powersync'),
     ownerPasswordHash: 'unused',
     powersyncUrl: 'http://127.0.0.1:9',
+    recordings: null as never,
     webRoot: root,
   });
 });

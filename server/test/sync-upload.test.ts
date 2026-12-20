@@ -73,7 +73,7 @@ describe('uploading a client transaction', () => {
     assert.equal(result?.outcome, 'applied');
     const task = await h.application.task(taskId);
     assert.equal(task?.title, 'Voice capture, 13 Nov 2026, 07:45');
-    assert.deepEqual(task?.capture, { id: captureId, text: null, recordingType: 'audio/aac', capturedAt });
+    assert.deepEqual(task?.capture, { id: captureId, taskId, text: null, recordingType: 'audio/aac', capturedAt, recording: null });
   });
 
   it('applies a rename', async () => {

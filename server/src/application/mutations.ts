@@ -4,6 +4,7 @@ import { Rejection } from './rejection.ts';
 const tables = {
   task: 'tasks',
   capture: 'captures',
+  recording: 'recordings',
   folder: 'folders',
   project: 'projects',
   tag: 'tags',

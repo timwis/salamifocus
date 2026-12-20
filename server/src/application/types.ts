@@ -58,7 +58,23 @@ export interface TaskView {
   /** In sidebar order, each with its full path. */
   tags: TagView[];
   /** What was typed, or for a voice capture the type of its recording. */
-  capture: { id: string; text: string | null; recordingType: string | null; capturedAt: string } | null;
+  capture: CaptureView | null;
+}
+
+export interface CaptureView {
+  id: string;
+  taskId: string;
+  text: string | null;
+  recordingType: string | null;
+  capturedAt: string;
+  /** A voice capture's recording, once the server holds all of it; null while it is still on the phone. */
+  recording: RecordingView | null;
+}
+
+export interface RecordingView {
+  size: number;
+  sha256: string;
+  receivedAt: string;
 }
 
 export interface TagView {

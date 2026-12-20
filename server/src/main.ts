@@ -4,11 +4,15 @@ import { createSigner, loadSigningKey } from './auth/signing.ts';
 import { loadConfig } from './config.ts';
 import { connect, migrate } from './db.ts';
 import { createHttpApp } from './http/app.ts';
+import { RecordingStore } from './recordings/store.ts';
 
 const config = loadConfig();
 const sql = connect(config.databaseUrl);
 const applied = await migrate(sql);
 if (applied.length) console.log(`Applied migrations: ${applied.join(', ')}`);
+
+const recordings = new RecordingStore(config.recordingsDir);
+await recordings.prepare();
 
 const signer = await createSigner(await loadSigningKey(config), config.powersyncAudience);
 const http = createHttpApp({
@@ -17,6 +21,7 @@ const http = createHttpApp({
   signer,
   ownerPasswordHash: config.ownerPasswordHash,
   powersyncUrl: config.powersyncUrl,
+  recordings,
   webRoot: config.webRoot,
 });
 

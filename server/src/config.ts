@@ -12,6 +12,8 @@ export interface Config {
   signingKeyFile: string;
   /** The built web client, served at the root when set. */
   webRoot: string | null;
+  /** Where voice capture recordings are kept. Back it up along with the database. */
+  recordingsDir: string;
   production: boolean;
 }
 
@@ -31,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     signingKeyPem: env.SIGNING_KEY ?? null,
     signingKeyFile: resolve(env.SIGNING_KEY_FILE ?? new URL('../../.data/signing-key.pem', import.meta.url).pathname),
     webRoot: env.WEB_ROOT ? resolve(env.WEB_ROOT) : null,
+    recordingsDir: resolve(env.RECORDINGS_DIR ?? new URL('../../.data/recordings', import.meta.url).pathname),
     production: env.NODE_ENV === 'production',
   };
 }

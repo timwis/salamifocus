@@ -1,5 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { basename } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { generateSigningKeyPem } from '../../server/src/auth/signing.ts';
 import { hashPassword } from '../../server/src/auth/password.ts';
 import { databaseUrl, password, ports, serverUrl } from './env.ts';
@@ -41,6 +43,7 @@ export function startProcess(args: string[], env: Record<string, string> = {}): 
  */
 export async function startStack() {
   docker('down', '--volumes', '--remove-orphans');
+  const recordingsDir = await mkdtemp(join(tmpdir(), 'salamifocus-e2e-recordings-'));
   docker('up', '--detach', '--wait', 'postgres');
   const server = startProcess(['server/src/main.ts'], {
     DATABASE_URL: databaseUrl,
@@ -50,6 +53,7 @@ export async function startStack() {
     HOST: '0.0.0.0',
     OWNER_PASSWORD_HASH: await hashPassword(password),
     SIGNING_KEY: generateSigningKeyPem(),
+    RECORDINGS_DIR: recordingsDir,
   });
   await waitFor(`${serverUrl}/api/health`);
   // PowerSync can only start replicating once the server's migrations have
@@ -61,6 +65,7 @@ export async function startStack() {
       server.kill();
       if (failed) docker('logs', '--tail', '100', 'powersync');
       docker('down', '--volumes', '--remove-orphans');
+      await rm(recordingsDir, { recursive: true, force: true });
     },
   };
 }

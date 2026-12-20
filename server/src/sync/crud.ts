@@ -118,6 +118,10 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     return { taskId: task.id, captureId: capture.id, title: taskData.title, recordingType: data.recording_type, capturedAt: data.captured_at };
   },
 
+  [OperationName.receiveRecording]() {
+    throw new Malformed('A recording is received through the recordings endpoint, once its audio has arrived.');
+  },
+
   [OperationName.renameTask](entries) {
     if (entries.length !== 1) throw new Malformed('A rename changes exactly one task.');
     const task = single(entries, 'PATCH', 'tasks');

@@ -21,7 +21,8 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 COPY domain domain
 COPY server server
 COPY --from=web /app/web/dist web/dist
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3100 WEB_ROOT=/app/web/dist
+# Recordings go in the media directory that deploy/compose.yml mounts at /media.
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3100 WEB_ROOT=/app/web/dist RECORDINGS_DIR=/media/recordings
 USER node
 EXPOSE 3100
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s \

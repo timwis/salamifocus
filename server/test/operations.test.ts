@@ -77,9 +77,12 @@ describe('capturing speech', () => {
     assert.equal(inbox.find((entry) => entry.id === capture.taskId)?.title, 'Voice capture, 13 Nov 2026, 08:30');
     assert.deepEqual((await h.application.task(capture.taskId))?.capture, {
       id: capture.captureId,
+      taskId: capture.taskId,
       text: null,
       recordingType: 'audio/aac',
       capturedAt: '2026-11-13T08:30:00.000Z',
+      // The recording is still on the phone.
+      recording: null,
     });
   });
 

@@ -39,6 +39,7 @@ import type {
   ActionableOutline,
   AgendasOutline,
   Actor,
+  CaptureView,
   HistoryEntry,
   InboxEntry,
   OperationRecord,
@@ -81,6 +82,19 @@ const projectStatus = (sql: Sql) => sql.unsafe(projectStatusColumn);
 
 /** Limits tasks (aliased `t`) to work still to do, or under Everything to any not deleted, as the clients do. */
 const unfinishedUnless = (sql: Sql, visibility: Visibility) => sql.unsafe(visibilityCondition(visibility));
+
+function captureView(row: Record<string, any>): CaptureView {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    text: row.text,
+    recordingType: row.recording_type,
+    capturedAt: row.captured_at,
+    recording: row.recording_received_at
+      ? { size: Number(row.recording_size), sha256: row.recording_sha256, receivedAt: row.recording_received_at }
+      : null,
+  };
+}
 
 /**
  * The application's public operations and queries. Every adapter (the sync
@@ -485,8 +499,9 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     const [[row], tagRows, tree] = await Promise.all([
       sql`
         SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, t.repeat_mode, t.repeat_time_zone, t.repeat_day, c.id AS capture_id, c.text, c.recording_type, c.captured_at,
+               r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at,
                ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
-        FROM tasks t LEFT JOIN captures c ON c.task_id = t.id
+        FROM tasks t LEFT JOIN captures c ON c.task_id = t.id LEFT JOIN recordings r ON r.id = c.id
         WHERE t.id = ${id}::uuid AND ${sql.unsafe(presentCondition)}`,
       sql<{ tag_id: string }[]>`SELECT tag_id FROM task_tags WHERE task_id = ${id}::uuid`,
       tags(),
@@ -514,8 +529,18 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       tags: placedTags(tree)
         .filter((p) => tagIds.has(p.tag.id))
         .map((p) => ({ id: p.tag.id, name: p.tag.name, path: p.path })),
-      capture: row.capture_id ? { id: row.capture_id, text: row.text, recordingType: row.recording_type, capturedAt: row.captured_at } : null,
+      capture: row.capture_id ? captureView({ ...row, id: row.capture_id, task_id: row.id }) : null,
     };
+  }
+
+  /** A capture and, for a voice capture, whether its recording has arrived. */
+  async function capture(id: string): Promise<CaptureView | null> {
+    const [row] = await sql`
+      SELECT c.id, c.task_id, c.text, c.recording_type, c.captured_at,
+             r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at
+      FROM captures c LEFT JOIN recordings r ON r.id = c.id
+      WHERE c.id = ${id}::uuid`;
+    return row ? captureView(row) : null;
   }
 
   /** Applied operations that changed the task, its capture or its tags, or else the folder, project or tag, oldest first. */
@@ -525,7 +550,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
              ch.entity, ch.entity_id, ch.kind, ch.before, ch.after
       FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE (ch.entity IN ('task', 'folder', 'project', 'tag') AND ch.entity_id = ${id}::uuid)
-         OR (ch.entity = 'capture' AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${id}::uuid))
+         OR (ch.entity IN ('capture', 'recording') AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${id}::uuid))
          OR (ch.entity = 'task_tag' AND COALESCE(ch.after, ch.before)->>'task_id' = ${id})
       ORDER BY o.recorded_at, ch.id`;
     const entries = new Map<string, HistoryEntry>();
@@ -564,5 +589,5 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     };
   }
 
-  return { execute, inbox, organisation, projects, tags, tagged, flagged, forecast, settings, actionable, agendas, task, history, operation };
+  return { execute, inbox, organisation, projects, tags, tagged, flagged, forecast, settings, actionable, agendas, task, capture, history, operation };
 }
