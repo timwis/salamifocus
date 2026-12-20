@@ -5,6 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { serve } from '@hono/node-server';
 import { operationMetadata, OperationName } from '@salamifocus/domain';
+import { owner } from '../src/http/app.ts';
+import { recordStoredRecordings } from '../src/recordings/recover.ts';
 import { createHarness, createHttpHarness, request, type Harness } from './harness.ts';
 
 let h: Harness;
@@ -198,6 +200,19 @@ describe('uploading a voice capture recording', () => {
     assert.equal(((await again.json()) as { offset: number }).offset, bytes.byteLength);
     assert.equal((await finish(captureId, bytes)).status, 200);
     assert.notEqual((await h.application.task(taskId))?.capture?.recording, null);
+  });
+
+  it('records on starting a recording stored whole that the database has no record of', async () => {
+    const { taskId, captureId, bytes } = await voiceCapture();
+    await append(captureId, 0, bytes);
+    // What a database restored from before the recording arrived leaves behind, once the phone has deleted its copy.
+    await api.recordings.finish(captureId, 'audio/aac', { size: bytes.byteLength, sha256: sha256(bytes) });
+
+    assert.ok((await recordStoredRecordings(h.application, api.recordings, owner)) >= 1);
+    assert.equal((await h.application.task(taskId))?.capture?.recording?.sha256, sha256(bytes));
+    assert.equal((await download(captureId)).status, 200);
+    assert.deepEqual((await h.application.history(taskId)).map((entry) => entry.operation), ['capture_voice', 'receive_recording']);
+    assert.equal(await recordStoredRecordings(h.application, api.recordings, owner), 0);
   });
 
   it('waits for the voice capture itself to reach the server', async () => {

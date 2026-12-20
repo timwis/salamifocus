@@ -79,7 +79,7 @@ Changes uploaded after the backup was taken are lost. This was checked in a dril
 
 A queued change to a record that is missing from the backup would be rejected instead.
 
-Recordings follow their captures. The phone keeps its copy of a recording until the server has it and its task has left the Inbox, and uploads it again whenever the server no longer says it has it. So a recording received after the backup comes back if its capture was in the backup and the phone still has it, which it does while the task is in the Inbox. A recording file on disk with no record of its arrival is harmless: it is checked against the phone's copy and recorded when the phone uploads it again.
+Recordings follow their captures. A recording received after the backup is still in the media directory, as long as that was not restored over, and the server records it again when it next starts if its capture was in the backup. A file is only kept whole once it has been checked against the phone's copy, so it can be trusted. The phone also uploads again any recording it still has that the server no longer says it holds; it keeps each one until the server has it and its task has left the Inbox.
 
 `borgmatic restore` only restores database dumps; it never writes files back. `--data-source salamifocus` limits it to this database, so nothing else in the backup is touched. Media files come back separately, with `borgmatic extract`. To see what a restore would do first, add `--dry-run --verbosity 1`.
 

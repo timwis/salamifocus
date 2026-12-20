@@ -3,7 +3,8 @@ import { createApplication } from './application/index.ts';
 import { createSigner, loadSigningKey } from './auth/signing.ts';
 import { loadConfig } from './config.ts';
 import { connect, migrate } from './db.ts';
-import { createHttpApp } from './http/app.ts';
+import { createHttpApp, owner } from './http/app.ts';
+import { recordStoredRecordings } from './recordings/recover.ts';
 import { RecordingStore } from './recordings/store.ts';
 
 const config = loadConfig();
@@ -15,8 +16,14 @@ const recordings = new RecordingStore(config.recordingsDir);
 await recordings.prepare();
 
 const signer = await createSigner(await loadSigningKey(config), config.powersyncAudience);
+const application = createApplication({ sql });
+const recovered = await recordStoredRecordings(application, recordings, owner).catch((error: unknown) => {
+  console.error('Could not record the stored recordings the database has no record of:', error);
+  return 0;
+});
+if (recovered) console.log(`Recorded ${recovered} stored recording(s) the database had no record of.`);
 const http = createHttpApp({
-  application: createApplication({ sql }),
+  application,
   sql,
   signer,
   ownerPasswordHash: config.ownerPasswordHash,

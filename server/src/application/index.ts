@@ -543,6 +543,16 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     return row ? captureView(row) : null;
   }
 
+  /** Of these captures, the voice captures whose recordings have not been recorded as received. */
+  async function unrecordedVoiceCaptures(ids: readonly string[]): Promise<CaptureView[]> {
+    if (ids.length === 0) return [];
+    const rows = await sql`
+      SELECT c.id, c.task_id, c.text, c.recording_type, c.captured_at
+      FROM captures c LEFT JOIN recordings r ON r.id = c.id
+      WHERE c.id IN ${sql(ids)} AND c.recording_type IS NOT NULL AND r.id IS NULL`;
+    return rows.map(captureView);
+  }
+
   /** Applied operations that changed the task, its capture or its tags, or else the folder, project or tag, oldest first. */
   async function history(id: string): Promise<HistoryEntry[]> {
     const rows = await sql`
@@ -589,5 +599,22 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     };
   }
 
-  return { execute, inbox, organisation, projects, tags, tagged, flagged, forecast, settings, actionable, agendas, task, capture, history, operation };
+  return {
+    execute,
+    inbox,
+    organisation,
+    projects,
+    tags,
+    tagged,
+    flagged,
+    forecast,
+    settings,
+    actionable,
+    agendas,
+    task,
+    capture,
+    unrecordedVoiceCaptures,
+    history,
+    operation,
+  };
 }

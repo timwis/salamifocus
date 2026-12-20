@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** The most one recording may hold: hours of speech at the phone's bit rate. */
@@ -48,6 +48,19 @@ export class RecordingStore {
 
   #partial(captureId: string): string {
     return join(this.#partials, captureId);
+  }
+
+  /** The captures whose recordings are stored whole. */
+  async stored(): Promise<string[]> {
+    const names = await readdir(this.#root);
+    return names.flatMap((name) => /^([0-9a-f-]{36})\.[a-z0-9]+$/.exec(name)?.[1] ?? []);
+  }
+
+  /** The size and SHA-256 of a recording stored whole, or null if it is not. */
+  async describe(captureId: string, type: string): Promise<{ size: number; sha256: string } | null> {
+    const path = this.path(captureId, type);
+    const whole = await size(path);
+    return whole === null ? null : { size: whole, sha256: await digest(path) };
   }
 
   /** How many bytes of the recording have arrived, and whether it is stored whole. */
