@@ -97,15 +97,14 @@ private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.
 fun voiceCaptureTitle(capturedAt: Instant): String = "Voice capture, ${titleTime.format(capturedAt.atZone(ZoneId.systemDefault()))}"
 
 /**
- * [recordingId] is the capture id of a voice capture's recording, and null for other tasks. [recordingUploaded] says
- * whether the server holds it, and [recordingUploadError] why the last attempt to upload it failed.
+ * [recordingId] is the capture id of a voice capture's recording, and null for other tasks. [recordingUploadError]
+ * says why the last attempt to upload the recording failed.
  */
 data class InboxTask(
     val id: String,
     val title: String,
     val waitingToUpload: Boolean,
     val recordingId: String?,
-    val recordingUploaded: Boolean,
     val recordingUploadError: String?,
 )
 
@@ -172,10 +171,9 @@ class Tasks(private val db: PowerSyncDatabase) {
      */
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
-            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id, r.id IS NOT NULL AS recording_uploaded, " +
+            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id, " +
                 "u.last_error AS recording_upload_error FROM tasks t " +
-                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL LEFT JOIN recordings r ON r.id = c.id " +
-                "LEFT JOIN recording_uploads u ON u.id = c.id " +
+                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL LEFT JOIN recording_uploads u ON u.id = c.id " +
                 "WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
                 "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
                 "ORDER BY t.created_at DESC, t.id DESC",
@@ -185,7 +183,6 @@ class Tasks(private val db: PowerSyncDatabase) {
                 title = cursor.getString("title"),
                 waitingToUpload = cursor.getLong("waiting") != 0L,
                 recordingId = cursor.getStringOptional("recording_id"),
-                recordingUploaded = cursor.getLong("recording_uploaded") != 0L,
                 recordingUploadError = cursor.getStringOptional("recording_upload_error"),
             )
         }

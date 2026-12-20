@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 fun InboxScreen(app: SalamifocusApp) {
     val inbox by remember { app.tasks.inbox() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val pending by remember { app.tasks.pendingUploads() }.collectAsStateWithLifecycle(initialValue = 0L)
+    val waitingRecordings by remember { app.recordingUploads.waiting() }.collectAsStateWithLifecycle(initialValue = emptySet())
     val status by remember { app.database.currentStatus.asFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val capture = rememberCaptureState(app)
     val recorder by app.recordingState.collectAsStateWithLifecycle()
@@ -53,7 +54,7 @@ fun InboxScreen(app: SalamifocusApp) {
             }) { Text("Sign out") }
         }
         Text(
-            describe(status, pending),
+            describe(status, pending + waitingRecordings.size),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag("sync-status"),
         )
@@ -73,11 +74,14 @@ fun InboxScreen(app: SalamifocusApp) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(task.title)
-                        if (task.waitingToUpload) {
-                            Text("Waiting to upload", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                        }
-                        if (task.recordingId != null && (recorder as? RecordingState.Recording)?.captureId != task.recordingId) {
-                            RecordingUploadState(task.recordingUploaded, task.recordingUploadError)
+                        // A voice capture is only on the server once its recording is too.
+                        val recordingWaiting = task.recordingId in waitingRecordings
+                        if (task.waitingToUpload || recordingWaiting) {
+                            Text(
+                                listOfNotNull("Waiting to upload", task.recordingUploadError?.takeIf { recordingWaiting }).joinToString(". "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
                         }
                     }
                     task.recordingId?.let { RecordingControl(app, recorder, playback, it, kept) }
@@ -98,21 +102,6 @@ private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, play
     }
     val recording = app.recordings.file(captureId)
     if (remember(captureId, kept) { recording.exists() }) PlayButton(playback, recording)
-}
-
-/** Whether the server has a voice capture's recording yet, apart from whether its Inbox entry has uploaded. */
-@Composable
-fun RecordingUploadState(uploaded: Boolean, error: String? = null) {
-    Text(
-        when {
-            uploaded -> "Recording uploaded"
-            error != null -> "Recording waiting to upload. $error"
-            else -> "Recording waiting to upload"
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.testTag("recording-upload"),
-    )
 }
 
 private fun describe(status: SyncStatusData?, pending: Long): String {

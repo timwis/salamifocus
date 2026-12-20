@@ -163,11 +163,10 @@ class CaptureToInboxTest {
         val web = SimulatedWebClient.signIn(directServerUrl, password)
         val renamed = "Ring the plumber $run"
         assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
-        waitForTask(renamed)
-
-        waitForRow(renamed, "Recording uploaded")
+        // All changes uploaded includes the recording, so its row no longer says it is waiting.
+        waitForTask(renamed, waitingToUpload = false)
         assertArrayEquals(app.recordings.file(captureId).readBytes(), web.recording(captureId))
-        // The phone keeps its copy, and it still plays from the Inbox.
+        // The phone keeps its copy while the task is in the Inbox, and it still plays from there.
         val play = hasTestTag("play") and hasAnyAncestor(hasText(renamed))
         compose.onNode(play).performClick()
         compose.onNode(play and hasText("Stop playing")).assertExists()
@@ -178,7 +177,7 @@ class CaptureToInboxTest {
         assumeTrue("Needs the networkControl argument", networkControl != null)
         network("offline")
         scenario?.close()
-        val captureId = recordVoiceCapture(whenSaved = "Recording waiting to upload")
+        val captureId = recordVoiceCapture(whenSaved = "Waiting to upload")
         compose.waitUntil(timeoutMillis = 10_000) { recordingUploadJobs().any { !it.isFinished } }
 
         network("online")
@@ -188,7 +187,7 @@ class CaptureToInboxTest {
         val renamed = "Book the boiler service $run"
         assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
 
-        waitForRow(renamed, "Recording uploaded")
+        waitForTask(renamed, waitingToUpload = false)
         assertArrayEquals(app.recordings.file(captureId).readBytes(), web.recording(captureId))
         assertEquals(1, runBlocking { app.database.get("SELECT count(*) AS n FROM tasks WHERE title = ?", listOf(renamed)) { it.getLong("n") } })
     }
@@ -201,11 +200,13 @@ class CaptureToInboxTest {
         scenario?.close()
         val captureId = recordVoiceCapture()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitForText("All changes uploaded", substring = true)
+        compose.waitUntil(timeoutMillis = 30_000) { queuedChanges() == 0L }
+        // Everything but the recording.
+        waitForText("1 change waiting to upload", substring = true)
         val web = SimulatedWebClient.signIn(directServerUrl, password)
-        val renamed = "Ask Priya about the lease $run"
+        val renamed = "Ask about the lease $run"
         assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
-        waitForRow(renamed, "Recording waiting to upload. Could not reach the server.")
+        waitForRow(renamed, "Waiting to upload. Could not reach the server.")
 
         // What an earlier attempt that broke off after its first piece leaves on the server.
         val audio = app.recordings.file(captureId).readBytes()
@@ -217,8 +218,9 @@ class CaptureToInboxTest {
         scenario?.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
 
-        waitForRow(renamed, "Recording uploaded")
+        compose.waitUntil(timeoutMillis = 30_000) { web.recording(captureId) != null }
         assertArrayEquals(audio, web.recording(captureId))
+        waitForTask(renamed, waitingToUpload = false)
         assertTrue(app.recordings.file(captureId).exists())
     }
 
@@ -281,6 +283,8 @@ class CaptureToInboxTest {
         return (app.recordingState.value as RecordingState.Saved).captureId
     }
 
+    private fun queuedChanges(): Long = runBlocking { app.database.get("SELECT count(*) AS n FROM ps_crud") { it.getLong("n") } }
+
     private fun taskIdOf(captureId: String): String = runBlocking {
         app.database.get("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
     }
@@ -314,8 +318,8 @@ class CaptureToInboxTest {
     private fun waitForTask(title: String, waitingToUpload: Boolean? = null) {
         val row = when (waitingToUpload) {
             null -> hasText(title)
-            true -> hasText(title) and hasText("Waiting to upload")
-            false -> hasText(title) and !hasText("Waiting to upload")
+            true -> hasText(title) and hasText("Waiting to upload", substring = true)
+            false -> hasText(title) and !hasText("Waiting to upload", substring = true)
         }
         try {
             compose.waitUntil(timeoutMillis = 30_000) { compose.scrollToRow("inbox", row) }

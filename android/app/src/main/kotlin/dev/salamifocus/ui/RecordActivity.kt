@@ -190,7 +190,7 @@ private fun RecordScreen(
                 current.interruption?.let { Text("Recording stopped early. $it", color = MaterialTheme.colorScheme.error) }
                 Text("Saved on this phone", modifier = announced)
                 val uploaded by remember(current.captureId) { app.recordingUploads.uploaded(current.captureId) }.collectAsStateWithLifecycle(initialValue = false)
-                RecordingUploadState(uploaded)
+                Text(if (uploaded) "Uploaded" else "Waiting to upload", style = MaterialTheme.typography.bodySmall)
                 PlayButton(playback, app.recordings.file(current.captureId))
                 Button(onClick = {
                     playback.stop()
