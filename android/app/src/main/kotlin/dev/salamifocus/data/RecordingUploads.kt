@@ -71,6 +71,8 @@ class RecordingUploads(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SessionEndedException) {
+                // Unless the user has signed in again since this attempt began, in which case that session is tried next.
+                if (sessions.session.value != session) return UploadOutcome.TRY_AGAIN
                 sessions.clear()
                 attempted(captureId, error = "Sign in again to upload it.", count = false)
                 return UploadOutcome.SIGNED_OUT
