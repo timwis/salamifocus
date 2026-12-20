@@ -13,6 +13,8 @@ import com.powersync.db.schema.TableOptions
 import com.powersync.db.schema.TrackPreviousValuesOptions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -120,6 +122,12 @@ private const val DROPPED_AT =
         "UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id) SELECT min(value) FROM " +
         "(SELECT value FROM up UNION ALL SELECT pr.dropped_at FROM projects pr WHERE pr.id = t.project_id) AS inherited)"
 
+// Whether a task (aliased t) is in the Inbox: unfinished, not dropped or deleted, and still lacking a project or a
+// tag. This repeats the Inbox rule in domain/src/inbox.ts.
+private const val IN_INBOX =
+    "t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
+        "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id))"
+
 class Tasks(private val db: PowerSyncDatabase) {
     /**
      * Saves typed text as a new Inbox task, keeping the text exactly as typed
@@ -174,9 +182,7 @@ class Tasks(private val db: PowerSyncDatabase) {
             "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id, " +
                 "u.last_error AS recording_upload_error FROM tasks t " +
                 "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL LEFT JOIN recording_uploads u ON u.id = c.id " +
-                "WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
-                "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
-                "ORDER BY t.created_at DESC, t.id DESC",
+                "WHERE $IN_INBOX ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->
             InboxTask(
                 id = cursor.getString("id"),
@@ -193,6 +199,14 @@ class Tasks(private val db: PowerSyncDatabase) {
             .map { rows -> rows.single() }
 
     /** How many local transactions are still waiting to upload. */
+    /** Of these voice captures, those whose recordings the server holds and whose tasks have left the Inbox. */
+    fun processedRecordings(captureIds: List<String>): Flow<List<String>> =
+        db.watch(
+            "SELECT c.id FROM captures c JOIN recordings r ON r.id = c.id LEFT JOIN tasks t ON t.id = c.task_id " +
+                "WHERE c.id IN (SELECT value FROM json_each(?)) AND (t.id IS NULL OR NOT ($IN_INBOX))",
+            listOf(JsonArray(captureIds.map(::JsonPrimitive)).toString()),
+        ) { it.getString("id") }
+
     fun pendingUploads(): Flow<Long> =
         db.watch("SELECT count(DISTINCT tx_id) AS pending FROM ps_crud") { cursor -> cursor.getLong("pending") }
             .map { rows -> rows.firstOrNull() ?: 0L }

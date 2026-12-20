@@ -6,9 +6,11 @@ import android.system.OsConstants
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -37,7 +39,7 @@ class Recordings(context: Context, private val tasks: Tasks) {
 
     private val moved = MutableStateFlow(0)
 
-    /** Changes whenever a recording reaches [file], which can be after its Inbox entry appears. */
+    /** Changes whenever a recording reaches [file], which can be after its Inbox entry appears, or is deleted from there. */
     val kept: StateFlow<Int> = moved.asStateFlow()
 
     /** The capture whose recording is still being written or saved, which must not be uploaded yet. */
@@ -96,6 +98,22 @@ class Recordings(context: Context, private val tasks: Tasks) {
             }
         }
     }
+
+    /**
+     * Deletes each recording once the server holds it and its task has left the Inbox, as it has been dealt with and
+     * nothing on the phone plays it after that. Runs until cancelled.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun discardProcessed() {
+        kept.flatMapLatest { tasks.processedRecordings(keptIds()) }.collect { captureIds ->
+            val deleted = withContext(Dispatchers.IO) { captureIds.count { file(it).delete() } }
+            if (deleted > 0) moved.update { it + 1 }
+        }
+    }
+
+    // The captures whose recordings are in [file]'s directory.
+    private fun keptIds(): List<String> =
+        directory.listFiles().orEmpty().filter { it.isFile && it.extension == "aac" }.map { it.nameWithoutExtension }
 
     private fun sync(directory: File) {
         val descriptor = Os.open(directory.path, OsConstants.O_RDONLY, 0)

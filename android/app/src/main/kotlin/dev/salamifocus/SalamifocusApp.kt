@@ -48,6 +48,7 @@ class SalamifocusApp : Application() {
         // Listed now, before anything can start a new recording.
         val cutOff = recordings.unadded()
         scope.launch { recordings.recover(cutOff) }
+        scope.launch { recordings.discardProcessed() }
 
         // Sync whenever there is a session. Signing out stops syncing but keeps
         // local data, including changes that have not uploaded yet.

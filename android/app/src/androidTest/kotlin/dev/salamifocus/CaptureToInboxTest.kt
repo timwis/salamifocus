@@ -225,6 +225,32 @@ class CaptureToInboxTest {
     }
 
     @Test
+    fun aRecordingIsDeletedFromThePhoneOnceTheServerHasItAndItsTaskHasLeftTheInbox() {
+        assumeTrue("Needs the networkControl argument", networkControl != null)
+        network("offline?prefix=/api/recordings")
+        scenario?.close()
+        val captureId = recordVoiceCapture()
+        val recording = app.recordings.file(captureId)
+        val audio = recording.readBytes()
+        compose.waitUntil(timeoutMillis = 30_000) { queuedChanges() == 0L }
+
+        // Dealt with on the desktop before its recording arrived, so the phone holds the only copy.
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val taskId = taskIdOf(captureId)
+        assertEquals("applied", web.write("complete_task", "PATCH", "tasks", taskId, mapOf("completed_at" to "2026-12-20T10:00:00.000Z")))
+        compose.waitUntil(timeoutMillis = 30_000) {
+            runBlocking { app.database.get("SELECT count(*) AS n FROM tasks WHERE id = ? AND completed_at IS NOT NULL", listOf(taskId)) { it.getLong("n") } } == 1L
+        }
+        Thread.sleep(2_000)
+        assertTrue(recording.exists())
+
+        network("online")
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(timeoutMillis = 30_000) { !recording.exists() }
+        assertArrayEquals(audio, web.recording(captureId))
+    }
+
+    @Test
     fun capturesDroppedOrDeletedOnTheWebLeaveTheInbox() {
         val (dropped, deleted, shelved) = listOf("learn the oboe $run", "buy a second oboe $run", "find an oboe teacher $run")
         listOf(dropped, deleted, shelved).forEach { capture(it); waitForTask(it, waitingToUpload = false) }
