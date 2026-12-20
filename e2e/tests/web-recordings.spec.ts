@@ -41,3 +41,42 @@ test('a voice capture says its recording is still on the phone, then plays once 
   await expect(player).toBeVisible();
   await expect.poll(() => player.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(1.5);
 });
+
+test('clicking a recording makes its row current, and a recording stops when its row leaves', async ({ page }) => {
+  // The outline plays through an audio element that is not on the page, so the test keeps track of it.
+  await page.addInitScript(() => {
+    const players: HTMLMediaElement[] = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      players.push(this);
+      return play.call(this);
+    };
+    (window as unknown as { players: HTMLMediaElement[] }).players = players;
+  });
+  const playing = () => page.evaluate(() => (window as unknown as { players: HTMLMediaElement[] }).players.filter((p) => !p.paused).length);
+  const phone = await SimulatedDevice.signIn();
+  await signIn(page);
+  const [first, second] = [`First voice capture ${run}`, `Second voice capture ${run}`];
+  for (const title of [first, second]) {
+    const { captureId } = await phone.captureVoice(title);
+    await phone.uploadRecording(captureId, audio);
+  }
+  await expect(row(page, second).getByRole('button', { name: 'Play recording' })).toBeVisible();
+  await row(page, first).getByRole('button', { name: first, exact: true }).click();
+  await page.getByLabel('Title').press('Escape');
+
+  await row(page, second).getByRole('button', { name: 'Play recording' }).click();
+  await expect(row(page, second)).toHaveAttribute('data-current', 'true');
+  await page.keyboard.press('l');
+  await expect(row(page, second).getByRole('button', { name: 'Play recording' })).toBeVisible();
+  await expect(row(page, first).getByRole('button', { name: 'Play recording' })).toBeVisible();
+  expect(await playing()).toBe(0);
+
+  await row(page, second).getByRole('button', { name: 'Play recording' }).click();
+  await expect.poll(playing).toBe(1);
+  // The recording is short, and must not end by itself first.
+  await page.evaluate(() => (window as unknown as { players: HTMLMediaElement[] }).players.forEach((p) => (p.loop = true)));
+  await page.getByRole('button', { name: `Complete ${second}` }).click();
+  await expect(row(page, second)).toHaveCount(0);
+  await expect.poll(playing).toBe(0);
+});

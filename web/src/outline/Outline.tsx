@@ -20,7 +20,7 @@ import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
-import { togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
+import { stopPlayingRecording, togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
 import { createTask, dropProject, nestTask, reopenProject, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
@@ -603,9 +603,14 @@ export function Outline({
   );
 }
 
-/** Puts each run of groups sharing a section under that section's heading, with its hint when all are empty. */
-/** Plays a voice capture's recording from its row once it has arrived, and says so while it has not. */
+/**
+ * Plays a voice capture's recording from its row once it has arrived, and says so while it has not. Clicking it
+ * makes the row current, so L then stops it.
+ */
 function RecordingControl({ recording, playing, failed }: { recording: VoiceRecording; playing: boolean; failed: boolean }) {
+  const { captureId } = recording;
+  // Its row going (completed, say) would leave nothing to stop it with.
+  useEffect(() => () => stopPlayingRecording(captureId), [captureId]);
   if (!recording.arrived) return <span className="recording pending">Recording not uploaded yet</span>;
   return (
     <>
@@ -615,10 +620,7 @@ function RecordingControl({ recording, playing, failed }: { recording: VoiceReco
         className="recording"
         aria-keyshortcuts="L"
         title={playing ? 'Stop playing (L)' : 'Play the recording (L)'}
-        onClick={(event) => {
-          event.stopPropagation();
-          void togglePlayback(recording.captureId);
-        }}
+        onClick={() => void togglePlayback(captureId)}
       >
         {playing ? 'Stop playing' : 'Play recording'}
       </button>
@@ -631,6 +633,7 @@ function RecordingControl({ recording, playing, failed }: { recording: VoiceReco
   );
 }
 
+/** Puts each run of groups sharing a section under that section's heading, with its hint when all are empty. */
 function withSections(groups: readonly OutlineGroup[], rendered: readonly ReactNode[]): ReactNode[] {
   const out: ReactNode[] = [];
   for (let i = 0; i < groups.length; ) {

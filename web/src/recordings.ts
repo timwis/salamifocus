@@ -95,6 +95,11 @@ export async function togglePlayback(captureId: string): Promise<void> {
   }
 }
 
+/** Stops a recording if it is the one playing. */
+export function stopPlayingRecording(captureId: string): void {
+  if (state.playing === captureId) stopPlayback();
+}
+
 export function stopPlayback(): void {
   player?.pause();
   player = null;
