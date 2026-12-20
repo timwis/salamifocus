@@ -83,6 +83,8 @@ describe('uploading a voice capture recording', () => {
     const served = await download(captureId);
     assert.equal(served.status, 200);
     assert.equal(served.headers.get('content-type'), 'audio/aac');
+    // Kept out of the browser's cache, which would serve it without a session.
+    assert.equal(served.headers.get('cache-control'), 'no-store');
     assert.deepEqual(new Uint8Array(await served.arrayBuffer()), new Uint8Array(bytes));
     const task = await h.application.task(taskId);
     assert.equal(task?.capture?.recording?.size, 10_000);

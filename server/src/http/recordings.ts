@@ -105,8 +105,8 @@ export function addRecordingRoutes(
       headers: {
         'content-type': capture.recordingType,
         'content-length': String(file.size),
-        // A received recording never changes.
-        'cache-control': 'private, max-age=31536000, immutable',
+        // Not kept by the browser, which would then serve it without a session. The web client keeps its own copy.
+        'cache-control': 'no-store',
       },
     });
   });
