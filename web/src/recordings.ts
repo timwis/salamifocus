@@ -56,8 +56,10 @@ interface PlaybackState {
   failed: string | null;
 }
 
-// The outline plays one recording at a time.
+// The outline plays one recording at a time. Each start or stop counts as an attempt, so one that is still loading
+// when it is stopped or started again never plays.
 let player: HTMLAudioElement | null = null;
+let attempt = 0;
 let state: PlaybackState = { playing: null, failed: null };
 const listeners = new Set<() => void>();
 
@@ -77,11 +79,11 @@ export function usePlayback(): PlaybackState {
 export async function togglePlayback(captureId: string): Promise<void> {
   if (state.playing === captureId) return stopPlayback();
   stopPlayback();
+  const mine = ++attempt;
   publish({ playing: captureId, failed: null });
   try {
     const url = await recordingUrl(captureId);
-    // Stopped, or another chosen, while it loaded.
-    if (state.playing !== captureId) return;
+    if (attempt !== mine) return;
     const audio = new Audio(url);
     player = audio;
     audio.onended = () => {
@@ -89,18 +91,14 @@ export async function togglePlayback(captureId: string): Promise<void> {
     };
     await audio.play();
   } catch {
-    if (state.playing !== captureId) return;
+    if (attempt !== mine) return;
     player = null;
     publish({ playing: null, failed: captureId });
   }
 }
 
-/** Stops a recording if it is the one playing. */
-export function stopPlayingRecording(captureId: string): void {
-  if (state.playing === captureId) stopPlayback();
-}
-
 export function stopPlayback(): void {
+  attempt++;
   player?.pause();
   player = null;
   if (state.playing) publish({ ...state, playing: null });

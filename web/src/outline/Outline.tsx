@@ -20,7 +20,7 @@ import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
-import { stopPlayingRecording, togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
+import { stopPlayback, togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
 import { createTask, dropProject, nestTask, reopenProject, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
@@ -144,6 +144,14 @@ export function Outline({
   const taskTags = useTaskTags();
   const recordings = useVoiceRecordings();
   const playback = usePlayback();
+  // A recording stops once its task leaves the outline (completed, say), which would leave nothing to stop it with.
+  // It keeps playing while the task is edited, to type what was said.
+  const playingShown =
+    playback.playing === null || rows.some((row) => row.kind === 'task' && recordings.get(row.task.id)?.captureId === playback.playing);
+  useEffect(() => {
+    if (!playingShown) stopPlayback();
+  }, [playingShown]);
+  useEffect(() => stopPlayback, []);
   const current = useCurrentRow(
     rows.map((r) => r.key),
     null,
@@ -608,9 +616,6 @@ export function Outline({
  * makes the row current, so L then stops it.
  */
 function RecordingControl({ recording, playing, failed }: { recording: VoiceRecording; playing: boolean; failed: boolean }) {
-  const { captureId } = recording;
-  // Its row going (completed, say) would leave nothing to stop it with.
-  useEffect(() => () => stopPlayingRecording(captureId), [captureId]);
   if (!recording.arrived) return <span className="recording pending">Recording not uploaded yet</span>;
   return (
     <>
@@ -620,7 +625,7 @@ function RecordingControl({ recording, playing, failed }: { recording: VoiceReco
         className="recording"
         aria-keyshortcuts="L"
         title={playing ? 'Stop playing (L)' : 'Play the recording (L)'}
-        onClick={() => void togglePlayback(captureId)}
+        onClick={() => void togglePlayback(recording.captureId)}
       >
         {playing ? 'Stop playing' : 'Play recording'}
       </button>

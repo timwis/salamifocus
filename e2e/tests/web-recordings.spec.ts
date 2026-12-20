@@ -9,6 +9,36 @@ const audio = new Uint8Array(await readFile(new URL('../support/voice-capture.aa
 const row = (page: Page, title: string) =>
   page.getByRole('list', { name: 'Inbox' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: title, exact: true }) });
 
+// The outline plays through audio elements that are not on the page, so a test keeps track of every one played and
+// counts those still playing.
+async function trackPlayers(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
+    const players: HTMLMediaElement[] = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      players.push(this);
+      // The recordings are short, and must not end by themselves during a test.
+      this.loop = true;
+      return play.call(this);
+    };
+    (window as unknown as { players: HTMLMediaElement[] }).players = players;
+  });
+  return () => page.evaluate(() => (window as unknown as { players: HTMLMediaElement[] }).players.filter((p) => !p.paused).length);
+}
+
+async function uploadedVoiceCapture(page: Page, title: string) {
+  const phone = await SimulatedDevice.signIn();
+  const { captureId } = await phone.captureVoice(title);
+  await phone.uploadRecording(captureId, audio);
+  await expect(row(page, title).getByRole('button', { name: 'Play recording' })).toBeVisible();
+}
+
+// Makes a task's row current, with focus in the outline.
+async function select(page: Page, title: string) {
+  await row(page, title).getByRole('button', { name: title, exact: true }).click();
+  await page.getByLabel('Title').press('Escape');
+}
+
 test('a voice capture says its recording is still on the phone, then plays once it has been uploaded', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
   await signIn(page);
@@ -43,27 +73,12 @@ test('a voice capture says its recording is still on the phone, then plays once 
 });
 
 test('clicking a recording makes its row current, and a recording stops when its row leaves', async ({ page }) => {
-  // The outline plays through an audio element that is not on the page, so the test keeps track of it.
-  await page.addInitScript(() => {
-    const players: HTMLMediaElement[] = [];
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      players.push(this);
-      return play.call(this);
-    };
-    (window as unknown as { players: HTMLMediaElement[] }).players = players;
-  });
-  const playing = () => page.evaluate(() => (window as unknown as { players: HTMLMediaElement[] }).players.filter((p) => !p.paused).length);
-  const phone = await SimulatedDevice.signIn();
+  const playing = await trackPlayers(page);
   await signIn(page);
   const [first, second] = [`First voice capture ${run}`, `Second voice capture ${run}`];
-  for (const title of [first, second]) {
-    const { captureId } = await phone.captureVoice(title);
-    await phone.uploadRecording(captureId, audio);
-  }
-  await expect(row(page, second).getByRole('button', { name: 'Play recording' })).toBeVisible();
-  await row(page, first).getByRole('button', { name: first, exact: true }).click();
-  await page.getByLabel('Title').press('Escape');
+  await uploadedVoiceCapture(page, first);
+  await uploadedVoiceCapture(page, second);
+  await select(page, first);
 
   await row(page, second).getByRole('button', { name: 'Play recording' }).click();
   await expect(row(page, second)).toHaveAttribute('data-current', 'true');
@@ -74,9 +89,54 @@ test('clicking a recording makes its row current, and a recording stops when its
 
   await row(page, second).getByRole('button', { name: 'Play recording' }).click();
   await expect.poll(playing).toBe(1);
-  // The recording is short, and must not end by itself first.
-  await page.evaluate(() => (window as unknown as { players: HTMLMediaElement[] }).players.forEach((p) => (p.loop = true)));
   await page.getByRole('button', { name: `Complete ${second}` }).click();
   await expect(row(page, second)).toHaveCount(0);
+  await expect.poll(playing).toBe(0);
+});
+
+test('a recording keeps playing while its task is edited, and keys on the editor\'s player stay with the player', async ({ page }) => {
+  const playing = await trackPlayers(page);
+  await signIn(page);
+  const title = `Edited while heard ${run}`;
+  await uploadedVoiceCapture(page, title);
+  await select(page, title);
+  await page.keyboard.press('l');
+  await expect.poll(playing).toBe(1);
+
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Title')).toBeVisible();
+  expect(await playing()).toBe(1);
+
+  // Space on the player plays or pauses it, and must not complete the task, nor Delete delete it.
+  await page.getByLabel('Recording', { exact: true }).focus();
+  await page.keyboard.press(' ');
+  await page.keyboard.press('Delete');
+  // Long enough for a completion or deletion to show, had either happened.
+  await page.waitForTimeout(500);
+  await expect(page.getByLabel('Title')).toBeVisible();
+  await page.getByLabel('Title').press('Escape');
+  await expect(row(page, title)).toBeVisible();
+});
+
+test('a recording started again while it is still loading plays once', async ({ page }) => {
+  const playing = await trackPlayers(page);
+  await page.route('**/api/recordings/*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
+  await signIn(page);
+  const title = `Started twice ${run}`;
+  await uploadedVoiceCapture(page, title);
+  await select(page, title);
+
+  // Started, stopped and started again before the recording has arrived.
+  await page.keyboard.press('l');
+  await page.keyboard.press('l');
+  await page.keyboard.press('l');
+  await expect(row(page, title).getByRole('button', { name: 'Stop playing' })).toBeVisible();
+  await expect.poll(playing).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await playing()).toBe(1);
+  await page.keyboard.press('l');
   await expect.poll(playing).toBe(0);
 });

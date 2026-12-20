@@ -309,8 +309,9 @@ function CapturedByVoice({ recording }: { recording: VoiceRecording }) {
   return (
     <p className="captured-as captured-by-voice">
       Captured by voice
-      {/* Only one recording plays at a time, so this one stops any playing from a row. */}
-      {url && <audio controls src={url} aria-label="Recording" onPlay={stopPlayback} />}
+      {/* Only one recording plays at a time, so this one stops any playing from a row. Its keys (Space pauses it) are
+          its own, not the outline's. */}
+      {url && <audio controls src={url} aria-label="Recording" onPlay={stopPlayback} onKeyDown={(event) => event.stopPropagation()} />}
     </p>
   );
 }
