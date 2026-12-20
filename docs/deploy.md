@@ -51,7 +51,7 @@ docker compose pull
 op run -- docker compose up -d --wait
 ```
 
-Update the server before installing a newer phone app. A server rejects operations it does not know, and the phone then drops the rows they wrote: a voice capture sent to a server from before voice capture would lose its Inbox task, leaving only the recording on the phone.
+Update the server before installing a newer phone app. A server rejects operations it does not know, and the phone then drops the rows they wrote: a voice capture sent to a server from before voice capture would lose its Inbox task, leaving only the recording on the phone. Recordings sent to a server from before recording uploads wait on the phone, which keeps trying, until the server is updated.
 
 To pin a build or roll back, set `VERSION=sha-<commit>` in `.env`. Migrations only move forward, so a rollback past a migration needs a restore. When `deploy/compose.yml` changes, copy it over again.
 
@@ -78,6 +78,8 @@ Changes uploaded after the backup was taken are lost. This was checked in a dril
 - changes made on the phone while the server was down, a new capture and a rename of a task that was in the backup, were uploaded after the restore and applied.
 
 A queued change to a record that is missing from the backup would be rejected instead.
+
+Recordings follow their captures. The phone keeps its copy of every recording, and uploads one again whenever the server no longer says it has it, so a recording received after the backup comes back as long as its capture was in the backup. A recording file on disk with no record of its arrival is harmless: it is checked against the phone's copy and recorded when the phone uploads it again.
 
 `borgmatic restore` only restores database dumps; it never writes files back. `--data-source salamifocus` limits it to this database, so nothing else in the backup is touched. Media files come back separately, with `borgmatic extract`. To see what a restore would do first, add `--dry-run --verbosity 1`.
 
@@ -165,7 +167,7 @@ adb shell am start -W -n dev.salamifocus/.ui.CaptureActivity   # TotalTime: firs
 adb logcat -d | grep "Fully drawn dev.salamifocus"              # keyboard up, ready to type
 ```
 
-To speak a capture instead, drag out **Record** the same way. It starts recording at once, asking for the microphone the first time. Recording carries on with the screen locked; stop it on screen or with **Stop and save** in the notification. The recording stays on the phone and can be played from the Inbox there. Only its Inbox task, titled with the time, reaches the server. A phone call, or anything else that takes the microphone, ends the recording and keeps what was said.
+To speak a capture instead, drag out **Record** the same way. It starts recording at once, asking for the microphone the first time. Recording carries on with the screen locked; stop it on screen or with **Stop and save** in the notification. Its Inbox task, titled with the time, is saved on the phone at once and uploads like any other change. The recording uploads separately, in the background once there is a network, and the phone keeps its own copy to play from the Inbox. Each voice capture in the phone's Inbox says whether its recording has uploaded yet, with the reason if the last try failed; a failed upload is tried again later, and straight away when the app is next opened. Once uploaded, the recording can be played on the desktop. A phone call, or anything else that takes the microphone, ends the recording and keeps what was said.
 
 To measure how long **Record** takes to start recording from a stopped app, once the microphone is allowed and with the phone unlocked:
 

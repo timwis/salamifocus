@@ -113,7 +113,11 @@ class RecordingService : Service() {
         recording = app.scope.launch(Dispatchers.Main.immediate) {
             // The last recording may still be being saved.
             previous?.join()
-            record(stop)
+            try {
+                record(stop)
+            } finally {
+                app.recordings.beingRecorded.value = null
+            }
             if (this@RecordingService.stop === stop) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(lastStartId)
@@ -135,6 +139,8 @@ class RecordingService : Service() {
 
         publish(RecordingState.Starting)
         val new = app.recordings.create()
+        // Not uploaded until it is finished and saved.
+        app.recordings.beingRecorded.value = new.captureId
         val recorder = try {
             startRecorder(new.file, onInterrupted = { stop.complete(Stop(interruption = it)) })
         } catch (e: Exception) {

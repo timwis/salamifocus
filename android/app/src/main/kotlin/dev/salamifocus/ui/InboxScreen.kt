@@ -76,6 +76,9 @@ fun InboxScreen(app: SalamifocusApp) {
                         if (task.waitingToUpload) {
                             Text("Waiting to upload", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         }
+                        if (task.recordingId != null && (recorder as? RecordingState.Recording)?.captureId != task.recordingId) {
+                            RecordingUploadState(task.recordingUploaded, task.recordingUploadError)
+                        }
                     }
                     task.recordingId?.let { RecordingControl(app, recorder, playback, it, kept) }
                 }
@@ -95,6 +98,21 @@ private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, play
     }
     val recording = app.recordings.file(captureId)
     if (remember(captureId, kept) { recording.exists() }) PlayButton(playback, recording)
+}
+
+/** Whether the server has a voice capture's recording yet, apart from whether its Inbox entry has uploaded. */
+@Composable
+fun RecordingUploadState(uploaded: Boolean, error: String? = null) {
+    Text(
+        when {
+            uploaded -> "Recording uploaded"
+            error != null -> "Recording waiting to upload. $error"
+            else -> "Recording waiting to upload"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.secondary,
+        modifier = Modifier.testTag("recording-upload"),
+    )
 }
 
 private fun describe(status: SyncStatusData?, pending: Long): String {

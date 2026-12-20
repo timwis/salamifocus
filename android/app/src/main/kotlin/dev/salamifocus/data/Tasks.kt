@@ -55,6 +55,17 @@ val AppSchema = Schema(
             indexes = listOf(Index("task", listOf(IndexedColumn.ascending("task_id")))),
             options = synced,
         ),
+        // Written by the server once a voice capture's recording has arrived whole; the id is the capture's.
+        Table(
+            name = "recordings",
+            columns = listOf(Column.integer("size"), Column.text("sha256"), Column.text("received_at")),
+            options = synced,
+        ),
+        // This phone's attempts to upload each recording, kept until the recording has arrived. Never synced.
+        Table.localOnly(
+            name = "recording_uploads",
+            columns = listOf(Column.integer("attempts"), Column.text("last_attempt_at"), Column.text("last_error")),
+        ),
         Table(
             name = "task_tags",
             columns = listOf(Column.text("task_id"), Column.text("tag_id")),
@@ -85,8 +96,18 @@ private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.
 /** What a voice capture is called until its words are known: when it was made, on this phone's clock. */
 fun voiceCaptureTitle(capturedAt: Instant): String = "Voice capture, ${titleTime.format(capturedAt.atZone(ZoneId.systemDefault()))}"
 
-/** [recordingId] is the capture id of a voice capture's recording, and null for other tasks. */
-data class InboxTask(val id: String, val title: String, val waitingToUpload: Boolean, val recordingId: String?)
+/**
+ * [recordingId] is the capture id of a voice capture's recording, and null for other tasks. [recordingUploaded] says
+ * whether the server holds it, and [recordingUploadError] why the last attempt to upload it failed.
+ */
+data class InboxTask(
+    val id: String,
+    val title: String,
+    val waitingToUpload: Boolean,
+    val recordingId: String?,
+    val recordingUploaded: Boolean,
+    val recordingUploadError: String?,
+)
 
 // Whether a local change to the task with this id has not uploaded yet. The
 // subquery does not depend on the row, so SQLite reads the queue once per query.
@@ -151,8 +172,11 @@ class Tasks(private val db: PowerSyncDatabase) {
      */
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
-            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id FROM tasks t " +
-                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
+            "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id, r.id IS NOT NULL AS recording_uploaded, " +
+                "u.last_error AS recording_upload_error FROM tasks t " +
+                "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL LEFT JOIN recordings r ON r.id = c.id " +
+                "LEFT JOIN recording_uploads u ON u.id = c.id " +
+                "WHERE t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
                 "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id)) " +
                 "ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->
@@ -161,6 +185,8 @@ class Tasks(private val db: PowerSyncDatabase) {
                 title = cursor.getString("title"),
                 waitingToUpload = cursor.getLong("waiting") != 0L,
                 recordingId = cursor.getStringOptional("recording_id"),
+                recordingUploaded = cursor.getLong("recording_uploaded") != 0L,
+                recordingUploadError = cursor.getStringOptional("recording_upload_error"),
             )
         }
 

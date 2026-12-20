@@ -43,6 +43,27 @@ class SimulatedWebClient private constructor(private val serverUrl: String, priv
         return Json.parseToJsonElement(response).jsonObject["results"]!!.jsonArray[0].jsonObject["outcome"]!!.jsonPrimitive.content
     }
 
+    /** A voice capture's recording as the server serves it, or null if it has not been uploaded. */
+    fun recording(captureId: String): ByteArray? {
+        val request = Request.Builder().url("$serverUrl/api/recordings/$captureId").header("Authorization", "Bearer $token").build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
+            check(response.isSuccessful) { "Fetching the recording failed with ${response.code}" }
+            return response.body.bytes()
+        }
+    }
+
+    /** Appends to the part of a recording the server holds, as an earlier upload from the phone would have. */
+    fun appendToRecording(captureId: String, offset: Long, bytes: ByteArray) {
+        val request = Request.Builder()
+            .url("$serverUrl/api/recordings/$captureId/upload")
+            .header("Authorization", "Bearer $token")
+            .header("Upload-Offset", offset.toString())
+            .patch(bytes.toRequestBody("application/offset+octet-stream".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { response -> check(response.isSuccessful) { "Appending failed with ${response.code}" } }
+    }
+
     companion object {
         private val http = OkHttpClient()
 

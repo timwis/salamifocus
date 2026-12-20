@@ -40,6 +40,9 @@ class Recordings(context: Context, private val tasks: Tasks) {
     /** Changes whenever a recording reaches [file], which can be after its Inbox entry appears. */
     val kept: StateFlow<Int> = moved.asStateFlow()
 
+    /** The capture whose recording is still being written or saved, which must not be uploaded yet. */
+    val beingRecorded = MutableStateFlow<String?>(null)
+
     /** Where a recording is once it has its Inbox entry. */
     fun file(captureId: String): File = File(directory, "$captureId.aac")
 

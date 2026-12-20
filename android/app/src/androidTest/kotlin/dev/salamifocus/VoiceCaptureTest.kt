@@ -157,6 +157,9 @@ class VoiceCaptureTest {
         Thread.sleep(1_000)
         compose.onNodeWithText("Stop and save").performClick()
         waitForText("Saved on this phone")
+        // The screen's database watch runs only while this thread waits through Compose, and would hold up the write below.
+        scenario!!.close()
+        compose.waitForIdle()
         // What a process killed in the moment before the entry was made leaves behind.
         val cutOff = app.recordings.create()
         app.recordings.file(spoken.captureId).copyTo(cutOff.file)

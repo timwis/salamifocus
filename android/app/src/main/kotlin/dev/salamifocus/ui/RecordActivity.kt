@@ -189,6 +189,8 @@ private fun RecordScreen(
             is RecordingState.Saved -> {
                 current.interruption?.let { Text("Recording stopped early. $it", color = MaterialTheme.colorScheme.error) }
                 Text("Saved on this phone", modifier = announced)
+                val uploaded by remember(current.captureId) { app.recordingUploads.uploaded(current.captureId) }.collectAsStateWithLifecycle(initialValue = false)
+                RecordingUploadState(uploaded)
                 PlayButton(playback, app.recordings.file(current.captureId))
                 Button(onClick = {
                     playback.stop()

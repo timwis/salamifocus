@@ -20,9 +20,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.powersync.db.getLong
 import com.powersync.db.getString
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import dev.salamifocus.data.RecordingUploadWorker
 import dev.salamifocus.data.Session
 import dev.salamifocus.data.UploadWorker
 import dev.salamifocus.recording.RecordingState
@@ -34,6 +36,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -149,22 +152,9 @@ class CaptureToInboxTest {
     }
 
     @Test
-    fun aVoiceCaptureReachesTheServerAsAnInboxTask() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
-            grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= 33) grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        }
-        app.recordingState.value = RecordingState.Idle
+    fun aVoiceCaptureReachesTheServerAsAnInboxTaskAndItsRecordingFollows() {
         scenario?.close()
-        ActivityScenario.launch(RecordActivity::class.java).use {
-            waitForText("Stop and save")
-            compose.onNodeWithText("Stop and save").performClick()
-            waitForText("Saved on this phone")
-        }
-        val captureId = (app.recordingState.value as RecordingState.Saved).captureId
-        val taskId = runBlocking {
-            app.database.get("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
-        }
+        val captureId = recordVoiceCapture()
 
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("All changes uploaded", substring = true)
@@ -172,13 +162,64 @@ class CaptureToInboxTest {
         // The rename only applies if the voice capture exists on the server.
         val web = SimulatedWebClient.signIn(directServerUrl, password)
         val renamed = "Ring the plumber $run"
-        assertEquals("applied", web.rename(taskId, renamed))
+        assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
         waitForTask(renamed)
 
-        // Its recording plays from the Inbox.
+        waitForRow(renamed, "Recording uploaded")
+        assertArrayEquals(app.recordings.file(captureId).readBytes(), web.recording(captureId))
+        // The phone keeps its copy, and it still plays from the Inbox.
         val play = hasTestTag("play") and hasAnyAncestor(hasText(renamed))
         compose.onNode(play).performClick()
         compose.onNode(play and hasText("Stop playing")).assertExists()
+    }
+
+    @Test
+    fun aRecordingMadeOfflineUploadsOnceThePhoneIsBackOnline() {
+        assumeTrue("Needs the networkControl argument", networkControl != null)
+        network("offline")
+        scenario?.close()
+        val captureId = recordVoiceCapture(whenSaved = "Recording waiting to upload")
+        compose.waitUntil(timeoutMillis = 10_000) { recordingUploadJobs().any { !it.isFinished } }
+
+        network("online")
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("All changes uploaded", substring = true)
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val renamed = "Book the boiler service $run"
+        assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
+
+        waitForRow(renamed, "Recording uploaded")
+        assertArrayEquals(app.recordings.file(captureId).readBytes(), web.recording(captureId))
+        assertEquals(1, runBlocking { app.database.get("SELECT count(*) AS n FROM tasks WHERE title = ?", listOf(renamed)) { it.getLong("n") } })
+    }
+
+    @Test
+    fun aRecordingUploadThatFailedCarriesOnFromWhatTheServerHoldsWhenTheAppIsOpened() {
+        assumeTrue("Needs the networkControl argument", networkControl != null)
+        // Only recordings are cut off, so the capture's own row still reaches the server.
+        network("offline?prefix=/api/recordings")
+        scenario?.close()
+        val captureId = recordVoiceCapture()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("All changes uploaded", substring = true)
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val renamed = "Ask Priya about the lease $run"
+        assertEquals("applied", web.rename(taskIdOf(captureId), renamed))
+        waitForRow(renamed, "Recording waiting to upload. Could not reach the server.")
+
+        // What an earlier attempt that broke off after its first piece leaves on the server.
+        val audio = app.recordings.file(captureId).readBytes()
+        web.appendToRecording(captureId, 0, audio.copyOfRange(0, audio.size / 2))
+        assertEquals(null, web.recording(captureId))
+
+        network("online")
+        // Opening the app tries again at once, rather than when Android would next retry.
+        scenario?.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        waitForRow(renamed, "Recording uploaded")
+        assertArrayEquals(audio, web.recording(captureId))
+        assertTrue(app.recordings.file(captureId).exists())
     }
 
     @Test
@@ -222,6 +263,40 @@ class CaptureToInboxTest {
         waitForText("Uploaded")
         compose.onNodeWithText("Could not save “$failed”", substring = true).assertExists()
     }
+
+    /** Records a couple of seconds from the Record shortcut's screen and returns the capture's id. */
+    private fun recordVoiceCapture(whenSaved: String? = null): String {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
+            grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        app.recordingState.value = RecordingState.Idle
+        ActivityScenario.launch(RecordActivity::class.java).use {
+            waitForText("Stop and save")
+            Thread.sleep(2_000)
+            compose.onNodeWithText("Stop and save").performClick()
+            waitForText("Saved on this phone")
+            if (whenSaved != null) waitForText(whenSaved)
+        }
+        return (app.recordingState.value as RecordingState.Saved).captureId
+    }
+
+    private fun taskIdOf(captureId: String): String = runBlocking {
+        app.database.get("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
+    }
+
+    /** Waits for a task's row to show some text as well as its title, scrolling the list to it. */
+    private fun waitForRow(title: String, text: String) {
+        try {
+            compose.waitUntil(timeoutMillis = 30_000) { compose.scrollToRow("inbox", hasText(title) and hasText(text)) }
+        } catch (e: ComposeTimeoutException) {
+            compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
+            throw AssertionError("\"$title\" never showed \"$text\"", e)
+        }
+    }
+
+    private fun recordingUploadJobs(): List<WorkInfo.State> =
+        WorkManager.getInstance(app).getWorkInfosForUniqueWork(RecordingUploadWorker.NAME).get().map { it.state }
 
     private fun signIn() {
         compose.onNodeWithTag("server-url").performTextReplacement(serverUrl)

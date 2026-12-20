@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 // running and keeps its local data while the server becomes unreachable.
 // With --only, just requests under those path prefixes are cut off, so a web
 // page can still load from the dev server while the app server is away.
+// POST /offline?prefix=/some/path cuts off only requests under that path.
 const { values } = parseArgs({
   options: {
     listen: { type: 'string' },
@@ -23,11 +24,13 @@ const controlPort = Number(values.control);
 const target = new URL(values.target ?? 'http://127.0.0.1:3100');
 
 let online = true;
+// While offline, the paths cut off: everything the switch covers, or just one prefix.
+let cut: string | null = null;
 const sockets = new Set<Socket>();
 
 const proxy = http.createServer((req, res) => {
   if (!switched(req.url)) return forward(req, res);
-  if (!online) return req.socket.destroy();
+  if (!online && (cut === null || (req.url ?? '/').startsWith(cut))) return req.socket.destroy();
   const socket = req.socket;
   if (!sockets.has(socket)) {
     sockets.add(socket);
@@ -50,12 +53,15 @@ function forward(req: http.IncomingMessage, res: http.ServerResponse) {
 }
 
 const control = http.createServer((req, res) => {
-  if (req.method === 'POST' && req.url === '/offline') {
+  const url = new URL(req.url ?? '/', 'http://control');
+  if (req.method === 'POST' && url.pathname === '/offline') {
     online = false;
+    cut = url.searchParams.get('prefix');
     for (const socket of sockets) socket.destroy();
-  } else if (req.method === 'POST' && req.url === '/online') {
+  } else if (req.method === 'POST' && url.pathname === '/online') {
     online = true;
-  } else if (req.url !== '/') {
+    cut = null;
+  } else if (url.pathname !== '/') {
     res.writeHead(404).end();
     return;
   }

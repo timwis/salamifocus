@@ -21,4 +21,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as SalamifocusApp).resumeRecordingUploads()
+    }
 }

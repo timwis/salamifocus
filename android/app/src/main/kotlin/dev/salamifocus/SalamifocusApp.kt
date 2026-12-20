@@ -5,6 +5,8 @@ import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
 import dev.salamifocus.data.AppSchema
 import dev.salamifocus.data.Connector
+import dev.salamifocus.data.RecordingUploadWorker
+import dev.salamifocus.data.RecordingUploads
 import dev.salamifocus.data.Recordings
 import dev.salamifocus.data.ServerApi
 import dev.salamifocus.data.SessionStore
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class SalamifocusApp : Application() {
@@ -27,6 +30,7 @@ class SalamifocusApp : Application() {
     lateinit var database: PowerSyncDatabase
     lateinit var tasks: Tasks
     lateinit var recordings: Recordings
+    lateinit var recordingUploads: RecordingUploads
     val recordingState = MutableStateFlow<RecordingState>(RecordingState.Idle)
 
     override fun onCreate() {
@@ -40,6 +44,7 @@ class SalamifocusApp : Application() {
         )
         tasks = Tasks(database)
         recordings = Recordings(this, tasks)
+        recordingUploads = RecordingUploads(database, recordings, sessions, api)
         // Listed now, before anything can start a new recording.
         val cutOff = recordings.unadded()
         scope.launch { recordings.recover(cutOff) }
@@ -60,6 +65,22 @@ class SalamifocusApp : Application() {
                 .distinctUntilChanged()
                 .filter { it }
                 .collect { UploadWorker.schedule(this@SalamifocusApp) }
+        }
+
+        // Likewise whenever a recording is ready to upload, which includes those left waiting
+        // when the app last closed.
+        scope.launch {
+            combine(recordingUploads.waiting(), sessions.session) { waiting, session -> if (session == null) emptySet() else waiting }
+                .distinctUntilChanged()
+                .filter { it.isNotEmpty() }
+                .collect { RecordingUploadWorker.schedule(this@SalamifocusApp) }
+        }
+    }
+
+    /** On opening the app, tries the waiting recordings again now rather than when a retry was due. */
+    fun resumeRecordingUploads() {
+        scope.launch {
+            if (sessions.session.value != null && recordingUploads.waiting().first().isNotEmpty()) RecordingUploadWorker.resume(this@SalamifocusApp)
         }
     }
 }
