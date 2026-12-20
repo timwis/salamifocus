@@ -28,13 +28,14 @@ class RecordingUploadWorker(context: Context, params: WorkerParameters) : Corout
     companion object {
         const val NAME = "recording-upload"
 
-        /** Queues a job after any existing one, so a recording that has just become ready is not missed. */
-        fun schedule(context: Context) = enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
-
-        /** Starts again now, unless a job is already running, rather than waiting out a retry's delay. */
-        suspend fun resume(context: Context) {
+        /**
+         * Uploads the waiting recordings now, rather than after a failed job's retry delay, which can grow to hours.
+         * A running job may already have listed what was waiting, so a new one then follows it.
+         */
+        suspend fun schedule(context: Context) {
             val jobs = withContext(Dispatchers.IO) { WorkManager.getInstance(context).getWorkInfosForUniqueWork(NAME).get() }
-            if (jobs.none { it.state == WorkInfo.State.RUNNING }) enqueue(context, ExistingWorkPolicy.REPLACE)
+            val running = jobs.any { it.state == WorkInfo.State.RUNNING }
+            enqueue(context, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE)
         }
 
         private fun enqueue(context: Context, policy: ExistingWorkPolicy) {

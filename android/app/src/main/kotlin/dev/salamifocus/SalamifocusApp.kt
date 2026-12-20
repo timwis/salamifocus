@@ -81,7 +81,7 @@ class SalamifocusApp : Application() {
     /** On opening the app, tries the waiting recordings again now rather than when a retry was due. */
     fun resumeRecordingUploads() {
         scope.launch {
-            if (sessions.session.value != null && recordingUploads.waiting().first().isNotEmpty()) RecordingUploadWorker.resume(this@SalamifocusApp)
+            if (sessions.session.value != null && recordingUploads.waiting().first().isNotEmpty()) RecordingUploadWorker.schedule(this@SalamifocusApp)
         }
     }
 }

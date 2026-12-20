@@ -225,6 +225,25 @@ class CaptureToInboxTest {
     }
 
     @Test
+    fun aNewRecordingUploadsAtOnceRatherThanWaitingOutAnEarlierFailuresRetry() {
+        assumeTrue("Needs the networkControl argument", networkControl != null)
+        network("offline?prefix=/api/recordings")
+        scenario?.close()
+        val failed = recordVoiceCapture()
+        compose.waitUntil(timeoutMillis = 30_000) {
+            runBlocking { app.database.get("SELECT count(*) AS n FROM recording_uploads WHERE id = ? AND last_error IS NOT NULL", listOf(failed)) { it.getLong("n") } } == 1L
+        }
+
+        // Its job now waits at least 30 seconds to try again. The app is not opened, which would try again at once.
+        network("online")
+        val next = recordVoiceCapture()
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        compose.waitUntil(timeoutMillis = 15_000) { web.recording(next) != null }
+        assertArrayEquals(app.recordings.file(next).readBytes(), web.recording(next))
+        compose.waitUntil(timeoutMillis = 15_000) { web.recording(failed) != null }
+    }
+
+    @Test
     fun aRecordingIsDeletedFromThePhoneOnceTheServerHasItAndItsTaskHasLeftTheInbox() {
         assumeTrue("Needs the networkControl argument", networkControl != null)
         network("offline?prefix=/api/recordings")
