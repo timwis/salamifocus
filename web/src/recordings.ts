@@ -1,21 +1,60 @@
+import { normaliseTitle, titleFromTranscript } from '@salamifocus/domain';
 import { useQuery } from '@powersync/react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { authorisedFetch } from './powersync.ts';
 
-/** A voice capture's recording, and whether the server has all of it yet. */
+/** A voice capture's recording, whether the server has all of it yet, and what it was heard to say. */
 export interface VoiceRecording {
   captureId: string;
   arrived: boolean;
+  /** The original transcript, once there is one; empty when nothing was heard. */
+  transcript: string | null;
+  /** Why transcribing it has failed, while there is no transcript. */
+  transcriptionFailure: string | null;
+}
+
+/** The columns a VoiceRecording is read from, for a capture `c` joined to its recording `r` and transcription `tr`. */
+export const voiceRecordingColumns = 'c.id AS capture_id, r.id IS NOT NULL AS arrived, tr.text AS transcript, tr.failure AS transcription_failure';
+export const voiceRecordingJoins = 'LEFT JOIN recordings r ON r.id = c.id LEFT JOIN transcriptions tr ON tr.id = c.id';
+
+export interface VoiceRecordingRow {
+  capture_id: string;
+  arrived: number;
+  transcript: string | null;
+  transcription_failure: string | null;
+}
+
+export function voiceRecordingFrom(row: VoiceRecordingRow): VoiceRecording {
+  return { captureId: row.capture_id, arrived: Boolean(row.arrived), transcript: row.transcript, transcriptionFailure: row.transcription_failure };
 }
 
 /** The recording of each voice capture, by task. */
 export function useVoiceRecordings(): Map<string, VoiceRecording> {
-  const { data } = useQuery<{ task_id: string; id: string; arrived: number }>(
-    `SELECT c.task_id, c.id, r.id IS NOT NULL AS arrived
-     FROM captures c LEFT JOIN recordings r ON r.id = c.id
-     WHERE c.recording_type IS NOT NULL`,
+  const { data } = useQuery<VoiceRecordingRow & { task_id: string }>(
+    `SELECT c.task_id, ${voiceRecordingColumns} FROM captures c ${voiceRecordingJoins} WHERE c.recording_type IS NOT NULL`,
   );
-  return useMemo(() => new Map(data.map((row) => [row.task_id, { captureId: row.id, arrived: Boolean(row.arrived) }])), [data]);
+  return useMemo(() => new Map(data.map((row) => [row.task_id, voiceRecordingFrom(row)])), [data]);
+}
+
+/**
+ * Where transcribing a recording has got to, as shown beside a task with this title: the transcript itself only when
+ * the title no longer says it.
+ */
+export type TranscriptState =
+  | { kind: 'waiting' }
+  | { kind: 'failed'; reason: string }
+  | { kind: 'silent' }
+  | { kind: 'reworded'; transcript: string }
+  | { kind: 'title' };
+
+export function transcriptState(recording: VoiceRecording, title: string): TranscriptState | null {
+  if (!recording.arrived) return null;
+  if (recording.transcript === null) {
+    return recording.transcriptionFailure === null ? { kind: 'waiting' } : { kind: 'failed', reason: recording.transcriptionFailure };
+  }
+  const heard = titleFromTranscript(recording.transcript);
+  if (heard === null) return { kind: 'silent' };
+  return heard === normaliseTitle(title) ? { kind: 'title' } : { kind: 'reworded', transcript: recording.transcript };
 }
 
 const loaded = new Map<string, Promise<string>>();

@@ -16,6 +16,7 @@ const names = [
   'webSwitchControl',
   'androidSwitch',
   'androidSwitchControl',
+  'transcription',
 ] as const;
 
 export type Ports = Record<(typeof names)[number], number>;

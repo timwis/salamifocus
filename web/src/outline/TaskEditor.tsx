@@ -3,7 +3,7 @@ import { normaliseNote, normaliseTitle, titleFromCapture, titleProblem, type Rep
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useFolders, useProjects } from '../projects/data.tsx';
 import type { Tags } from '../tags/data.tsx';
-import { stopPlayback, useRecordingUrl, type VoiceRecording } from '../recordings.ts';
+import { stopPlayback, transcriptState, useRecordingUrl, voiceRecordingColumns, voiceRecordingFrom, voiceRecordingJoins, type VoiceRecording, type VoiceRecordingRow } from '../recordings.ts';
 import { createProjectForTask, deferTask, editTaskNote, moveTask, renameTask, setTaskDue, setTaskRepeat, tagTask, untagTask } from '../writes.ts';
 import { DateField, useDateFields } from './DateField.tsx';
 import { ProjectField, type NewProject } from './ProjectField.tsx';
@@ -56,14 +56,14 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
   const [problem, setProblem] = useState<string | null>(null);
   const projects = useProjects();
   const folders = useFolders();
-  const { data: captures } = useQuery<{ id: string; text: string | null; recording_type: string | null; arrived: number }>(
-    'SELECT c.id, c.text, c.recording_type, r.id IS NOT NULL AS arrived FROM captures c LEFT JOIN recordings r ON r.id = c.id WHERE c.task_id = ?',
+  const { data: captures } = useQuery<VoiceRecordingRow & { text: string | null; recording_type: string | null }>(
+    `SELECT c.text, c.recording_type, ${voiceRecordingColumns} FROM captures c ${voiceRecordingJoins} WHERE c.task_id = ?`,
     [task.id],
   );
   // Once the task has been reworded, the words it was captured with are still there to look back at.
-  // A voice capture has none, but its recording can be heard.
+  // A voice capture's recording can be heard, alongside what it was heard to say.
   const captured = captures[0]?.text ?? undefined;
-  const spoken = captures[0]?.recording_type ? { captureId: captures[0].id, arrived: Boolean(captures[0].arrived) } : null;
+  const spoken = captures[0]?.recording_type ? voiceRecordingFrom(captures[0]) : null;
   const reworded = captured !== undefined && titleFromCapture(captured) !== normaliseTitle(title);
   const container = useRef<HTMLDivElement>(null);
   const fields = {
@@ -297,21 +297,43 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
           Captured as “{captured}”
         </p>
       )}
-      {spoken && <CapturedByVoice recording={spoken} />}
+      {spoken && <CapturedByVoice recording={spoken} title={title} />}
     </div>
   );
 }
 
-function CapturedByVoice({ recording }: { recording: VoiceRecording }) {
+function CapturedByVoice({ recording, title }: { recording: VoiceRecording; title: string }) {
   const { url, failed } = useRecordingUrl(recording.arrived ? recording.captureId : null);
   if (!recording.arrived) return <p className="captured-as">Captured by voice. The recording has not been uploaded from the phone yet.</p>;
-  if (failed) return <p className="captured-as">Captured by voice. Could not load the recording.</p>;
   return (
-    <p className="captured-as captured-by-voice">
-      Captured by voice
-      {/* Only one recording plays at a time, so this one stops any playing from a row. Its keys (Space pauses it) are
-          its own, not the outline's. */}
-      {url && <audio controls src={url} aria-label="Recording" onPlay={stopPlayback} onKeyDown={(event) => event.stopPropagation()} />}
-    </p>
+    <>
+      {failed ? (
+        <p className="captured-as">Captured by voice. Could not load the recording.</p>
+      ) : (
+        <p className="captured-as captured-by-voice">
+          Captured by voice
+          {/* Only one recording plays at a time, so this one stops any playing from a row. Its keys (Space pauses it) are
+              its own, not the outline's. */}
+          {url && <audio controls src={url} aria-label="Recording" onPlay={stopPlayback} onKeyDown={(event) => event.stopPropagation()} />}
+        </p>
+      )}
+      <Transcript recording={recording} title={title} />
+    </>
   );
+}
+
+function Transcript({ recording, title }: { recording: VoiceRecording; title: string }) {
+  const state = transcriptState(recording, title);
+  switch (state?.kind) {
+    case 'waiting':
+      return <p className="captured-as">Waiting for the transcript.</p>;
+    case 'failed':
+      return <p className="captured-as">Transcription failed, and will be tried again: {state.reason}</p>;
+    case 'silent':
+      return <p className="captured-as">No words were heard in the recording.</p>;
+    case 'reworded':
+      return <p className="captured-as">Heard as “{state.transcript}”</p>;
+    default:
+      return null;
+  }
 }

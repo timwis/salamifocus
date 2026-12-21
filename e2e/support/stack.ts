@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { generateSigningKeyPem } from '../../server/src/auth/signing.ts';
 import { hashPassword } from '../../server/src/auth/password.ts';
 import { databaseUrl, password, ports, serverUrl } from './env.ts';
+import { startTranscriptionService } from './transcription.ts';
 
 const root = new URL('../../', import.meta.url).pathname;
 // One Compose project per checkout, named after its directory, so a run only
@@ -45,6 +46,7 @@ export async function startStack() {
   docker('down', '--volumes', '--remove-orphans');
   const recordingsDir = await mkdtemp(join(tmpdir(), 'salamifocus-e2e-recordings-'));
   docker('up', '--detach', '--wait', 'postgres');
+  const transcription = await startTranscriptionService(ports.transcription);
   const server = startProcess(['server/src/main.ts'], {
     DATABASE_URL: databaseUrl,
     POWERSYNC_URL: `http://127.0.0.1:${ports.powersync}`,
@@ -54,6 +56,10 @@ export async function startStack() {
     OWNER_PASSWORD_HASH: await hashPassword(password),
     SIGNING_KEY: generateSigningKeyPem(),
     RECORDINGS_DIR: recordingsDir,
+    TRANSCRIPTION_URL: `http://127.0.0.1:${ports.transcription}/v1`,
+    TRANSCRIPTION_MODEL: 'stand-in',
+    // So that a failure shows within a test.
+    TRANSCRIPTION_RETRY_SECONDS: '0.2,0.2,0.2',
   });
   await waitFor(`${serverUrl}/api/health`);
   // PowerSync can only start replicating once the server's migrations have
@@ -63,6 +69,7 @@ export async function startStack() {
   return {
     async stop({ failed = false } = {}) {
       server.kill();
+      transcription.close();
       if (failed) docker('logs', '--tail', '100', 'powersync');
       docker('down', '--volumes', '--remove-orphans');
       await rm(recordingsDir, { recursive: true, force: true });

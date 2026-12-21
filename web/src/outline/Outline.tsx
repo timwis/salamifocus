@@ -20,7 +20,7 @@ import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
-import { stopPlayback, togglePlayback, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
+import { stopPlayback, togglePlayback, transcriptState, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
 import { tagsInOrder, useTags, useTaskTags } from '../tags/data.tsx';
 import { createTask, dropProject, nestTask, reopenProject, reorderTask, toggleTaskFlag } from '../writes.ts';
 import { ProjectDatesEditor, type DatedProject } from './ProjectDatesEditor.tsx';
@@ -484,6 +484,7 @@ export function Outline({
                       {(recording || chips.length > 0 || task.projectName || completed || dropped || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
                         <span className="task-meta">
                           {recording && <RecordingControl recording={recording} playing={playback.playing === recording.captureId} failed={playback.failed === recording.captureId} />}
+                          {recording && <TranscriptNote recording={recording} title={task.title} />}
                           {completed && <span className="completion">Completed {describeMoment(completed, now)}</span>}
                           {dropped && <span className="completion">Dropped {describeMoment(dropped, now)}</span>}
                           {blocked && (
@@ -636,6 +637,31 @@ function RecordingControl({ recording, playing, failed }: { recording: VoiceReco
       )}
     </>
   );
+}
+
+/** Says how transcribing a voice capture is going, or what was said when the title no longer says it. */
+function TranscriptNote({ recording, title }: { recording: VoiceRecording; title: string }) {
+  const state = transcriptState(recording, title);
+  switch (state?.kind) {
+    case 'waiting':
+      return <span className="transcript pending">Waiting for transcript</span>;
+    case 'failed':
+      return (
+        <span className="transcript failed" title={state.reason}>
+          Transcription failed
+        </span>
+      );
+    case 'silent':
+      return <span className="transcript pending">No words heard</span>;
+    case 'reworded':
+      return (
+        <span className="transcript" title="What was said">
+          “{state.transcript}”
+        </span>
+      );
+    default:
+      return null;
+  }
 }
 
 /** Puts each run of groups sharing a section under that section's heading, with its hint when all are empty. */

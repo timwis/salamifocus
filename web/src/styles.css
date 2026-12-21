@@ -811,6 +811,17 @@ dialog.settings .hint {
 .recording.failed {
   color: #c62828;
 }
+.transcript {
+  font-size: 0.8rem;
+  color: var(--muted);
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transcript.failed {
+  color: #c62828;
+}
 .captured-by-voice {
   display: flex;
   align-items: center;

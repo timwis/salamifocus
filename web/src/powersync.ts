@@ -38,6 +38,8 @@ export const schema = new Schema({
   captures: new Table({ task_id: column.text, text: column.text, recording_type: column.text, captured_at: column.text }, synced),
   // Written by the server once a voice capture's recording has arrived whole; the id is the capture's.
   recordings: new Table({ size: column.integer, sha256: column.text, received_at: column.text }, synced),
+  // Written by the server: a voice capture's original transcript, or why transcribing it has failed so far.
+  transcriptions: new Table({ text: column.text, transcribed_at: column.text, failure: column.text, failed_at: column.text }, synced),
   folders: new Table({ name: column.text, parent_id: column.text, position: column.text, deleted_at: column.text }, synced),
   projects: new Table(
     {
