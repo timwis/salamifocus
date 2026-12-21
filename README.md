@@ -7,7 +7,7 @@ A personal GTD application: a native Android client for capture, a desktop web c
 | Path | What it is |
 |---|---|
 | `domain/` | Task rules shared by the server and the web client (TypeScript) |
-| `server/` | Node.js app server: sign-in, sync credentials, the write path that applies client operations, the application's operations and queries, and the store of voice capture recordings |
+| `server/` | Node.js app server: sign-in, sync credentials, the write path that applies client operations, the application's operations and queries, the store of voice capture recordings, and their transcription |
 | `web/` | Desktop web client (React, Vite, PowerSync web SDK) |
 | `android/` | Android client (Kotlin, Jetpack Compose, PowerSync Kotlin SDK) |
 | `e2e/` | End-to-end tests that drive the real web client in Chromium against the real stack |
@@ -33,7 +33,7 @@ After pulling changes that touch `infra/powersync/sync-config.yaml`, restart Pow
 
 For Android, open `android/` in Android Studio, or run `./gradlew installDebug` with an emulator running (needs JDK 17 and `ANDROID_HOME`). The debug build signs in to `http://10.0.2.2:3100` by default, which is the development machine as seen from the emulator; override it with `-Psalamifocus.serverUrl=…` or on the sign-in screen. Debug builds allow plain HTTP; release builds require HTTPS and have no default address (see [docs/deploy.md](docs/deploy.md#installing-the-android-app)).
 
-Recordings uploaded from the phone are kept in `.data/recordings`; set `RECORDINGS_DIR` to keep them elsewhere.
+Recordings uploaded from the phone are kept in `.data/recordings`; set `RECORDINGS_DIR` to keep them elsewhere. They are transcribed only when `TRANSCRIPTION_URL` and `TRANSCRIPTION_MODEL` are set (see `.env.example` and [docs/deploy.md](docs/deploy.md#transcription)).
 
 To use a different password, put the output of `pnpm --filter @salamifocus/server hash-password` in `OWNER_PASSWORD_HASH`.
 
@@ -49,6 +49,8 @@ To try the production web client locally, build it with `pnpm --filter @salamifo
 pnpm dev:infra
 pnpm test
 ```
+
+The one test against the real transcription provider is skipped unless `TRANSCRIPTION_API_KEY` is set: run it with `TRANSCRIPTION_API_KEY=op://<vault>/<item>/<field> op run -- pnpm test`.
 
 The server tests create a throwaway database per test file on the Postgres from `compose.yaml` (`TEST_DATABASE_URL`) and drive the application's public operations and queries, or its HTTP endpoints as a client would. Both the server tests and the web end-to-end tests also run every example in `fixtures/`, so the clients are held to the same expected behaviour.
 

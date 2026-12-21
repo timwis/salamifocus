@@ -5,6 +5,7 @@ const tables = {
   task: 'tasks',
   capture: 'captures',
   recording: 'recordings',
+  transcription: 'transcriptions',
   folder: 'folders',
   project: 'projects',
   tag: 'tags',
@@ -64,6 +65,13 @@ export class Mutations {
   async taskTagId(taskId: string, tagId: string): Promise<string | null> {
     const [row] = await this.#tx<{ id: string }[]>`SELECT id FROM task_tags WHERE task_id = ${taskId} AND tag_id = ${tagId}`;
     return row?.id ?? null;
+  }
+
+  /** Whether an applied operation has ever changed this column of the row since it was created. */
+  async changed(entity: Entity, id: string, column: string): Promise<boolean> {
+    const rows = await this.#tx`
+      SELECT 1 FROM changes WHERE entity = ${entity} AND entity_id = ${id} AND kind = 'update' AND after ? ${column} LIMIT 1`;
+    return rows.length > 0;
   }
 
   /** Serialises operations that must see each other's effects, such as moves that could form a cycle. */

@@ -9,6 +9,7 @@ streams:
       - SELECT * FROM tasks
       - SELECT * FROM captures
       - SELECT * FROM recordings
+      - SELECT * FROM transcriptions
       - SELECT * FROM folders
       - SELECT * FROM projects
       - SELECT * FROM tags

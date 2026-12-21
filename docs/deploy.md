@@ -23,7 +23,8 @@ CI publishes both images to GHCR from every push to `main` that passes the check
 2. **Create the secrets** in your secrets manager:
    - four database passwords: `POSTGRES_PASSWORD`, `SALAMIFOCUS_DB_PASSWORD`, `POWERSYNC_DB_PASSWORD` and `POWERSYNC_STORAGE_DB_PASSWORD`. They go into connection URLs, so use letters and digits only;
    - `OWNER_PASSWORD_HASH`, from `pnpm --filter @salamifocus/server hash-password`;
-   - `SIGNING_KEY`, from `openssl genpkey -algorithm ed25519`. Store the whole PEM; the line breaks may be dropped.
+   - `SIGNING_KEY`, from `openssl genpkey -algorithm ed25519`. Store the whole PEM; the line breaks may be dropped;
+   - optionally, `TRANSCRIPTION_API_KEY`, the API key of the speech-to-text service that transcribes voice captures (see [Transcription](#transcription)).
 
    Clients' sessions survive a server rebuild only if the signing key stays the same. Postgres reads its passwords only when the data directory is first created.
 3. **Copy the files.** Put `deploy/compose.yml` in a directory on the server, and next to it put `deploy/.env.example` saved as `.env`. Fill in `.env`: image names, host directories, the proxy's network, and secret references rather than secret values.
@@ -43,6 +44,18 @@ CI publishes both images to GHCR from every push to `main` that passes the check
 7. **Check it works.** `curl https://<hostname>/api/health` should return `{"ok":true}`. Then sign in from a browser and from the phone.
 
 Every client must use the same address. A browser keeps its local copy of the data per origin, so a second hostname for the same server would mean a second copy and a second sign-in.
+
+## Transcription
+
+The app server transcribes each voice capture once its recording has arrived, through an OpenAI-compatible speech-to-text endpoint (`<TRANSCRIPTION_URL>/audio/transcriptions`). It sends the recording, and the names of people, open projects and tags as a vocabulary hint. Set these in `.env`:
+
+- `TRANSCRIPTION_URL`: the API's address, ending in its version, such as `https://api.openai.com/v1`. Leave it empty to turn transcription off.
+- `TRANSCRIPTION_MODEL`: for example `gpt-transcribe` on OpenAI.
+- `TRANSCRIPTION_API_KEY`: a secret reference. A self-hosted service may need no key.
+
+A self-hosted server with the same API, such as speaches, can take the hosted service's place: run it as another container on the `internal` network and point `TRANSCRIPTION_URL` at it.
+
+A failed transcription is tried again after 1, 5 and 30 minutes. After that it shows as failed in the clients, and is tried again every 6 hours and whenever the app server starts, so fixing the configuration and restarting is enough. The recording is never changed. OpenAI refuses recordings over 25 MB, about 50 minutes at the phone's bit rate.
 
 ## Updating
 

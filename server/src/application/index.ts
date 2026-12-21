@@ -52,6 +52,7 @@ import type {
   Settings,
   TagOutline,
   TaskView,
+  UntranscribedRecording,
 } from './types.ts';
 
 export { Rejection } from './rejection.ts';
@@ -93,8 +94,17 @@ function captureView(row: Record<string, any>): CaptureView {
     recording: row.recording_received_at
       ? { size: Number(row.recording_size), sha256: row.recording_sha256, receivedAt: row.recording_received_at }
       : null,
+    transcription:
+      row.transcript_text != null || row.transcription_failure != null
+        ? { text: row.transcript_text, transcribedAt: row.transcribed_at, failure: row.transcription_failure, failedAt: row.transcription_failed_at }
+        : null,
   };
 }
+
+/** The columns captureView reads for a capture's recording and transcription (aliased `r` and `tr`). */
+const recordingColumns = (sql: Sql) => sql`
+  r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at,
+  tr.text AS transcript_text, tr.transcribed_at, tr.failure AS transcription_failure, tr.failed_at AS transcription_failed_at`;
 
 /**
  * The application's public operations and queries. Every adapter (the sync
@@ -499,9 +509,9 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     const [[row], tagRows, tree] = await Promise.all([
       sql`
         SELECT t.id, t.title, t.note, t.created_at, t.project_id, t.parent_id, t.completed_at, t.defer_until, t.due_at, t.flagged, t.repeat_mode, t.repeat_time_zone, t.repeat_day, c.id AS capture_id, c.text, c.recording_type, c.captured_at,
-               r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at,
+               ${recordingColumns(sql)},
                ${droppedAt(sql)}, ${unfinishedChildren(sql)}, ${deferredUntil(sql)}, ${dueBy(sql)}, ${projectStatus(sql)}
-        FROM tasks t LEFT JOIN captures c ON c.task_id = t.id LEFT JOIN recordings r ON r.id = c.id
+        FROM tasks t LEFT JOIN captures c ON c.task_id = t.id LEFT JOIN recordings r ON r.id = c.id LEFT JOIN transcriptions tr ON tr.id = c.id
         WHERE t.id = ${id}::uuid AND ${sql.unsafe(presentCondition)}`,
       sql<{ tag_id: string }[]>`SELECT tag_id FROM task_tags WHERE task_id = ${id}::uuid`,
       tags(),
@@ -533,14 +543,41 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     };
   }
 
-  /** A capture and, for a voice capture, whether its recording has arrived. */
+  /** A capture and, for a voice capture, whether its recording has arrived and what it was heard to say. */
   async function capture(id: string): Promise<CaptureView | null> {
     const [row] = await sql`
-      SELECT c.id, c.task_id, c.text, c.recording_type, c.captured_at,
-             r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at
-      FROM captures c LEFT JOIN recordings r ON r.id = c.id
+      SELECT c.id, c.task_id, c.text, c.recording_type, c.captured_at, ${recordingColumns(sql)}
+      FROM captures c LEFT JOIN recordings r ON r.id = c.id LEFT JOIN transcriptions tr ON tr.id = c.id
       WHERE c.id = ${id}::uuid`;
     return row ? captureView(row) : null;
+  }
+
+  /** Voice captures whose recordings have arrived but have no transcript, in the order they arrived. */
+  async function untranscribedRecordings(): Promise<UntranscribedRecording[]> {
+    const rows = await sql<{ id: string; recording_type: string; failed: boolean }[]>`
+      SELECT c.id, c.recording_type, tr.failure IS NOT NULL AS failed
+      FROM captures c JOIN recordings r ON r.id = c.id LEFT JOIN transcriptions tr ON tr.id = c.id
+      WHERE tr.text IS NULL
+      ORDER BY r.received_at, c.id`;
+    return rows.map((row) => ({ captureId: row.id, recordingType: row.recording_type, failed: row.failed }));
+  }
+
+  /**
+   * Names the user may say in a voice capture, to help transcription spell them: people first, then projects
+   * still open, then other tags, each in sidebar order.
+   */
+  async function vocabulary(): Promise<string[]> {
+    const [tree, { peopleTagId }, projectRows] = await Promise.all([
+      tags(),
+      settings(),
+      sql<{ name: string }[]>`
+        SELECT name FROM projects
+        WHERE completed_at IS NULL AND dropped_at IS NULL AND deleted_at IS NULL
+        ORDER BY position, id`,
+    ]);
+    const people = placedTags(peopleIn(tree, peopleTagId)).map((p) => p.tag.name);
+    const others = placedTags(tree).map((p) => p.tag.name);
+    return [...new Set([...people, ...projectRows.map((row) => row.name), ...others])];
   }
 
   /** Of these captures, the voice captures whose recordings have not been recorded as received. */
@@ -560,7 +597,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
              ch.entity, ch.entity_id, ch.kind, ch.before, ch.after
       FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE (ch.entity IN ('task', 'folder', 'project', 'tag') AND ch.entity_id = ${id}::uuid)
-         OR (ch.entity IN ('capture', 'recording') AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${id}::uuid))
+         OR (ch.entity IN ('capture', 'recording', 'transcription') AND ch.entity_id IN (SELECT id FROM captures WHERE task_id = ${id}::uuid))
          OR (ch.entity = 'task_tag' AND COALESCE(ch.after, ch.before)->>'task_id' = ${id})
       ORDER BY o.recorded_at, ch.id`;
     const entries = new Map<string, HistoryEntry>();
@@ -614,6 +651,8 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     task,
     capture,
     unrecordedVoiceCaptures,
+    untranscribedRecordings,
+    vocabulary,
     history,
     operation,
   };

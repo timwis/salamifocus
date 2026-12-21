@@ -12,9 +12,10 @@ import { createHarness, createHttpHarness, request, type Harness } from './harne
 let h: Harness;
 let api: Awaited<ReturnType<typeof createHttpHarness>>;
 let token: string;
+const received: string[] = [];
 before(async () => {
   h = await createHarness();
-  api = await createHttpHarness(h);
+  api = await createHttpHarness(h, { recordingReceived: (captureId) => received.push(captureId) });
   token = await api.signIn('android');
 });
 after(() => h.close());
@@ -97,6 +98,8 @@ describe('uploading a voice capture recording', () => {
       ['capture_voice', 'test'],
       ['receive_recording', 'android'],
     ]);
+    // So that transcription starts.
+    assert.deepEqual(received.filter((id) => id === captureId), [captureId]);
   });
 
   it('keeps what arrived before an upload broke off, and carries on from there', async () => {

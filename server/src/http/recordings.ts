@@ -19,7 +19,20 @@ class BrokenOff extends Error {}
  */
 export function addRecordingRoutes(
   http: Hono<Env>,
-  { application, store, owner, requireSession }: { application: Application; store: RecordingStore; owner: Actor; requireSession: MiddlewareHandler<Env> },
+  {
+    application,
+    store,
+    owner,
+    requireSession,
+    received = () => {},
+  }: {
+    application: Application;
+    store: RecordingStore;
+    owner: Actor;
+    requireSession: MiddlewareHandler<Env>;
+    /** Called once a recording has been stored and recorded. */
+    received?: (captureId: string) => void;
+  },
 ) {
   async function voiceCapture(c: Context<Env>): Promise<(CaptureView & { recordingType: string }) | null> {
     const id = c.req.param('id') ?? '';
@@ -93,6 +106,7 @@ export function addRecordingRoutes(
       source: session.client,
     });
     if (result.outcome === 'rejected') return c.json({ error: result.reason }, 409);
+    received(capture.id);
     return c.json({ received: true });
   });
 

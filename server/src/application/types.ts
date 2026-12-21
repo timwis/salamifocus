@@ -69,6 +69,24 @@ export interface CaptureView {
   capturedAt: string;
   /** A voice capture's recording, once the server holds all of it; null while it is still on the phone. */
   recording: RecordingView | null;
+  /** What a voice capture's recording was heard to say, or why that failed; null until either is known. */
+  transcription: TranscriptionView | null;
+}
+
+/** Either a transcript (empty when nothing was heard) or, until there is one, why transcribing failed. */
+export interface TranscriptionView {
+  text: string | null;
+  transcribedAt: string | null;
+  failure: string | null;
+  failedAt: string | null;
+}
+
+/** A voice capture whose recording has arrived but has no transcript yet. */
+export interface UntranscribedRecording {
+  captureId: string;
+  recordingType: string;
+  /** Whether transcribing it has already failed. */
+  failed: boolean;
 }
 
 export interface RecordingView {

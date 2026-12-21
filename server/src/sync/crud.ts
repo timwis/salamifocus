@@ -122,6 +122,14 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     throw new Malformed('A recording is received through the recordings endpoint, once its audio has arrived.');
   },
 
+  [OperationName.transcribeRecording]() {
+    throw new Malformed('Only the server transcribes recordings.');
+  },
+
+  [OperationName.failTranscription]() {
+    throw new Malformed('Only the server transcribes recordings.');
+  },
+
   [OperationName.renameTask](entries) {
     if (entries.length !== 1) throw new Malformed('A rename changes exactly one task.');
     const task = single(entries, 'PATCH', 'tasks');

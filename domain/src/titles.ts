@@ -2,6 +2,12 @@ export function titleFromCapture(text: string): string {
   return text.trim();
 }
 
+/** The title a voice capture takes from its transcript, or null when nothing was heard, so its placeholder stays. */
+export function titleFromTranscript(transcript: string): string | null {
+  const title = transcript.replace(/\s+/g, ' ').trim();
+  return /[\p{L}\p{N}]/u.test(title) ? title : null;
+}
+
 export function normaliseTitle(title: string): string {
   return title.trim();
 }

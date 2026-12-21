@@ -83,6 +83,7 @@ describe('capturing speech', () => {
       capturedAt: '2026-11-13T08:30:00.000Z',
       // The recording is still on the phone.
       recording: null,
+      transcription: null,
     });
   });
 

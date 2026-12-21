@@ -5,6 +5,8 @@ export const OperationName = {
   captureText: 'capture_text',
   captureVoice: 'capture_voice',
   receiveRecording: 'receive_recording',
+  transcribeRecording: 'transcribe_recording',
+  failTranscription: 'fail_transcription',
   renameTask: 'rename_task',
   createTask: 'create_task',
   editTaskNote: 'edit_task_note',

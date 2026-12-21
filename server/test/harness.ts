@@ -77,7 +77,10 @@ export function request(name: string, args: Record<string, unknown>): OperationR
 export const testPassword = 'correct horse battery staple';
 
 /** The HTTP adapter over the harness's application, as the clients see it. */
-export async function createHttpHarness(h: Harness, overrides: { signInLimit?: { failures: number; windowMs: number } } = {}) {
+export async function createHttpHarness(
+  h: Harness,
+  overrides: { signInLimit?: { failures: number; windowMs: number }; recordingReceived?: (captureId: string) => void } = {},
+) {
   const { createHttpApp } = await import('../src/http/app.ts');
   const { createSigner, generateSigningKeyPem } = await import('../src/auth/signing.ts');
   const { hashPassword } = await import('../src/auth/password.ts');

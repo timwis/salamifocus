@@ -6,6 +6,8 @@ import { connect, migrate } from './db.ts';
 import { createHttpApp, owner } from './http/app.ts';
 import { recordStoredRecordings } from './recordings/recover.ts';
 import { RecordingStore } from './recordings/store.ts';
+import { openAiCompatibleTranscriber } from './transcription/openai-compatible.ts';
+import { TranscriptionWorker } from './transcription/worker.ts';
 
 const config = loadConfig();
 const sql = connect(config.databaseUrl);
@@ -22,6 +24,13 @@ const recovered = await recordStoredRecordings(application, recordings, owner).c
   return 0;
 });
 if (recovered) console.log(`Recorded ${recovered} stored recording(s) the database had no record of.`);
+
+const transcription = config.transcription
+  ? new TranscriptionWorker({ application, store: recordings, transcriber: openAiCompatibleTranscriber(config.transcription), owner, retryDelaysMs: config.transcription.retryDelaysMs })
+  : null;
+if (transcription) transcription.start();
+else console.log('Voice captures will not be transcribed, because TRANSCRIPTION_URL is not set.');
+
 const http = createHttpApp({
   application,
   sql,
@@ -29,6 +38,7 @@ const http = createHttpApp({
   ownerPasswordHash: config.ownerPasswordHash,
   powersyncUrl: config.powersyncUrl,
   recordings,
+  recordingReceived: () => transcription?.wake(),
   webRoot: config.webRoot,
 });
 
@@ -39,6 +49,8 @@ const server = serve({ fetch: http.fetch, port: config.port, hostname: config.ho
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     server.close();
-    void sql.end({ timeout: 5 }).then(() => process.exit(0));
+    void (transcription?.stop() ?? Promise.resolve())
+      .then(() => sql.end({ timeout: 5 }))
+      .then(() => process.exit(0));
   });
 }

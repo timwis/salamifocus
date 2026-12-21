@@ -22,6 +22,8 @@ export interface HttpOptions {
   ownerPasswordHash: string;
   powersyncUrl: string;
   recordings: RecordingStore;
+  /** Called once a voice capture's recording has arrived whole. */
+  recordingReceived?: (captureId: string) => void;
   /** The built web client to serve, if any. */
   webRoot?: string | null;
   clock?: () => Date;
@@ -92,7 +94,7 @@ export function createHttpApp(options: HttpOptions) {
     return c.json({ results });
   });
 
-  addRecordingRoutes(http, { application, store: options.recordings, owner, requireSession });
+  addRecordingRoutes(http, { application, store: options.recordings, owner, requireSession, received: options.recordingReceived });
 
   http.all('/powersync/*', proxyTo(options.powersyncUrl, '/powersync'));
   http.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404));

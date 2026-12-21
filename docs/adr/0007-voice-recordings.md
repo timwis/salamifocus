@@ -11,5 +11,5 @@ A voice capture has to survive the app being killed part way through. The phone 
 ## Consequences
 
 - An ADTS file does not state its duration, so players estimate it and seeking can be approximate.
-- Not every service accepts raw AAC. Transcription (ticket 22) may have to wrap the frames in an MP4 container before sending them, which needs no re-encoding.
+- Not every service accepts raw AAC. Transcription (ticket 22) wraps the frames in an MP4 container before sending them, which needs no re-encoding.
 - A capture's row can reach the server while its recording is still being made, so uploading the audio (ticket 21) has to wait for the recording to finish.

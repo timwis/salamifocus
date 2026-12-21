@@ -1,4 +1,4 @@
-import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleProblem } from '@salamifocus/domain';
+import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleFromTranscript, titleProblem } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
@@ -106,6 +106,74 @@ export const receiveRecording: OperationDefinition<ReceiveRecordingArgs> = {
     if (!capture?.recording_type) throw new Rejection('not_found', 'There is no voice capture with that id.');
     if (await mutations.exists('recording', captureId)) throw new Rejection('already_exists', 'That recording has already been received.');
     await mutations.create('recording', captureId, { size, sha256, received_at: mutations.now });
+  },
+};
+
+/** A voice capture whose recording the server holds, which is all that can be transcribed. */
+async function receivedVoiceCapture(mutations: Mutations, captureId: string): Promise<Row> {
+  const capture = await mutations.read('capture', captureId);
+  if (!capture?.recording_type || !(await mutations.exists('recording', captureId))) {
+    throw new Rejection('not_found', 'There is no voice capture with that id whose recording has arrived.');
+  }
+  return capture;
+}
+
+/** The voice capture's transcription so far, refusing if its transcript has already been recorded. */
+async function untranscribed(mutations: Mutations, captureId: string): Promise<Row | null> {
+  const transcription = await mutations.read('transcription', captureId);
+  if (transcription?.text != null) throw new Rejection('already_exists', 'That recording has already been transcribed.');
+  return transcription;
+}
+
+export interface TranscribeRecordingArgs {
+  captureId: string;
+  text: string;
+}
+
+/**
+ * Records what a voice capture's recording was heard to say as its original transcript. Its task takes the
+ * transcript as its title unless the title has been changed since it was captured, or nothing was heard. Applied by
+ * the server's transcription worker, never through a client's sync queue.
+ */
+export const transcribeRecording: OperationDefinition<TranscribeRecordingArgs> = {
+  name: OperationName.transcribeRecording,
+  parse(input) {
+    const a = args.record(input);
+    return { captureId: args.uuid(a, 'captureId'), text: args.text(a, 'text').trim() };
+  },
+  async apply(mutations, { captureId, text }) {
+    const capture = await receivedVoiceCapture(mutations, captureId);
+    const failed = await untranscribed(mutations, captureId);
+    if (failed) await mutations.update('transcription', captureId, { text, transcribed_at: mutations.now, failure: null, failed_at: null });
+    else await mutations.create('transcription', captureId, { text, transcribed_at: mutations.now });
+
+    const title = titleFromTranscript(text);
+    if (!title) return;
+    const taskId = capture.task_id as string;
+    // Locked first, so a rename applied at the same moment is either seen here or applied after, and kept.
+    await mutations.read('task', taskId);
+    if (!(await mutations.changed('task', taskId, 'title'))) await mutations.update('task', taskId, { title });
+  },
+};
+
+export interface FailTranscriptionArgs {
+  captureId: string;
+  reason: string;
+}
+
+/** Records that transcribing a voice capture's recording has failed for now, and why. Applied by the server only. */
+export const failTranscription: OperationDefinition<FailTranscriptionArgs> = {
+  name: OperationName.failTranscription,
+  parse(input) {
+    const a = args.record(input);
+    const reason = args.text(a, 'reason').trim().slice(0, 500);
+    return { captureId: args.uuid(a, 'captureId'), reason: reason || 'Transcription failed.' };
+  },
+  async apply(mutations, { captureId, reason }) {
+    await receivedVoiceCapture(mutations, captureId);
+    const failed = await untranscribed(mutations, captureId);
+    if (failed) await mutations.update('transcription', captureId, { failure: reason, failed_at: mutations.now });
+    else await mutations.create('transcription', captureId, { failure: reason, failed_at: mutations.now });
   },
 };
 
@@ -462,7 +530,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, captureVoice, receiveRecording, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, receiveRecording, transcribeRecording, failTranscription, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);
