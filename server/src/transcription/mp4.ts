@@ -20,11 +20,11 @@ export function adtsToMp4(adts: Uint8Array): Uint8Array<ArrayBuffer> {
   const rate = sampleRates[config.frequencyIndex]!;
   const duration = frames.length * samplesPerFrame;
   const ftyp = box('ftyp', ascii('M4A '), u32(0), ascii('M4A '), ascii('mp42'), ascii('isom'));
-  const data = concat(...frames);
+  const data = concat(frames);
   // The audio follows the index, whose size does not depend on where the audio starts.
   const moov = (dataOffset: number) => movie(config, rate, duration, frames, dataOffset);
   const index = moov(ftyp.length + moov(0).length + 8);
-  return concat(ftyp, index, box('mdat', data));
+  return concat([ftyp, index, box('mdat', data)]);
 }
 
 function readFrames(bytes: Uint8Array): { frames: Uint8Array[]; config: AacConfig } {
@@ -56,7 +56,7 @@ function readFrames(bytes: Uint8Array): { frames: Uint8Array[]; config: AacConfi
 }
 
 function movie(config: AacConfig, rate: number, duration: number, frames: Uint8Array[], dataOffset: number): Uint8Array<ArrayBuffer> {
-  const matrix = concat(u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000));
+  const matrix = concat([u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000), u32(0), u32(0), u32(0), u32(0x40000000)]);
   const mvhd = fullBox('mvhd', 0, 0, u32(0), u32(0), u32(rate), u32(duration), u32(0x00010000), u16(0x0100), zeros(10), matrix, zeros(24), u32(2));
   const tkhd = fullBox('tkhd', 0, 0x000003, u32(0), u32(0), u32(1), u32(0), u32(duration), zeros(8), u16(0), u16(0), u16(0x0100), u16(0), matrix, u32(0), u32(0));
   // Language "und": three letters, five bits each.
@@ -89,8 +89,8 @@ function movie(config: AacConfig, rate: number, duration: number, frames: Uint8A
 }
 
 function box(type: string, ...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const body = concat(...parts);
-  return concat(u32(8 + body.length), ascii(type), body);
+  const body = concat(parts);
+  return concat([u32(8 + body.length), ascii(type), body]);
 }
 
 function fullBox(type: string, version: number, flags: number, ...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -98,12 +98,13 @@ function fullBox(type: string, version: number, flags: number, ...parts: Uint8Ar
 }
 
 function descriptor(tag: number, ...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
-  const body = concat(...parts);
+  const body = concat(parts);
   if (body.length > 0x7f) throw new Error('Descriptor too long.');
-  return concat(u8(tag), u8(body.length), body);
+  return concat([u8(tag), u8(body.length), body]);
 }
 
-function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+// Takes an array rather than spread arguments: a long recording has more frames than a call can take arguments.
+function concat(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
   let offset = 0;
   for (const part of parts) {

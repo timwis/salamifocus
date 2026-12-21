@@ -56,6 +56,15 @@ describe('putting the phone\'s recordings in MP4', () => {
     assert.ok(cut < whole - 50 && cut > whole - 1_000);
   });
 
+  it('wraps a recording of hours', () => {
+    // The first frame, repeated: about 70 minutes at the phone's 43 frames a second.
+    const length = ((speech[3]! & 0x03) << 11) | (speech[4]! << 3) | (speech[5]! >> 5);
+    const frame = speech.subarray(0, length);
+    const long = new Uint8Array(frame.length * 180_000);
+    for (let i = 0; i < 180_000; i++) long.set(frame, i * frame.length);
+    assert.equal(boxes(adtsToMp4(long)).get('mdat')!.length, (frame.length - 7) * 180_000);
+  });
+
   it('refuses something that is not AAC', () => {
     assert.throws(() => adtsToMp4(new TextEncoder().encode('not audio')), /no AAC audio/);
   });
