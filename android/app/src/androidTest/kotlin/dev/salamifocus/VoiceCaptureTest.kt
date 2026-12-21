@@ -108,6 +108,28 @@ class VoiceCaptureTest {
     }
 
     @Test
+    fun aRecordingLeftRunningStopsByItselfAndIsSaved() {
+        RecordingService.maxDurationMs = 3_000
+        try {
+            openShortcut()
+            val recording = waitForRecording()
+
+            waitForText("Recording stopped early. ${RecordingService.MAX_DURATION_REACHED}")
+            assertEquals(RecordingState.Saved(recording.captureId, RecordingService.MAX_DURATION_REACHED), app.recordingState.value)
+            waitFor("the notification that it stopped") {
+                notifications.activeNotifications.any {
+                    it.id == RecordingService.RESULT && it.notification.extras.getString(Notification.EXTRA_TEXT) == RecordingService.MAX_DURATION_REACHED
+                }
+            }
+            assertTrue(capturedTitle(recording.captureId)!!.startsWith("Voice capture, "))
+            val seconds = secondsOfAudio(app.recordings.file(recording.captureId))
+            assertTrue("About 3 seconds of audio, not $seconds", seconds in 2.5..3.5)
+        } finally {
+            RecordingService.maxDurationMs = 60_000
+        }
+    }
+
+    @Test
     fun openingTheShortcutAgainShowsTheRecordingInProgress() {
         openShortcut()
         val first = waitForRecording()

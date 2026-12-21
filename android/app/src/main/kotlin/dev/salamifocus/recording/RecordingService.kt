@@ -206,6 +206,10 @@ class RecordingService : Service() {
             recorder.setAudioSamplingRate(44_100)
             recorder.setAudioEncodingBitRate(64_000)
             recorder.setOutputFile(file)
+            recorder.setMaxDuration(maxDurationMs)
+            recorder.setOnInfoListener { _, what, _ ->
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) onInterrupted(MAX_DURATION_REACHED)
+            }
             recorder.setOnErrorListener { _, _, _ -> onInterrupted("The recorder failed.") }
             // A phone call, or an app given priority over this one, leaves the recorder
             // running but hearing only silence. Better to stop and keep what was said.
@@ -276,6 +280,13 @@ class RecordingService : Service() {
         private const val ACTION_STOP = "dev.salamifocus.STOP_RECORDING"
         private const val ACTION_SHOW = "dev.salamifocus.SHOW_RECORDING"
         private const val EXTRA_FROM_NOTIFICATION = "from_notification"
+        const val MAX_DURATION_REACHED = "Voice captures stop after a minute."
+
+        /**
+         * The longest a voice capture records before the recorder stops it, as a failsafe against one left running
+         * by a pocket dial, say. Captures are expected to take seconds. Lowered by tests.
+         */
+        var maxDurationMs = 60_000
 
         /** Starts recording, unless already doing so. The app must be on screen and allowed to use the microphone. */
         fun start(context: Context) {
