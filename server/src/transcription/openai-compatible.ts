@@ -59,5 +59,5 @@ async function problem(response: Response): Promise<string> {
     const parsed = JSON.parse(text);
     message = parsed?.error?.message ?? parsed?.error ?? parsed?.detail ?? text;
   } catch {}
-  return (typeof message === 'string' ? message : JSON.stringify(message)).trim().slice(0, 300) || response.statusText;
+  return (typeof message === 'string' ? message : JSON.stringify(message)).trim().slice(0, 300).toWellFormed() || response.statusText;
 }

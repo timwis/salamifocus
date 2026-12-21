@@ -100,35 +100,42 @@ export class TranscriptionWorker {
     }
     // One operation per recording, so a transcript delivered again (by an attempt that overlapped this one, say) is
     // recognised and changes nothing.
-    const result = await this.#application.execute({
-      opId: `transcribe_recording:${captureId}`,
-      name: OperationName.transcribeRecording,
-      args: { captureId, text },
-      actor: this.#owner,
-      source: 'transcription',
-    });
+    const result = await this.#application
+      .execute({
+        opId: `transcribe_recording:${captureId}`,
+        name: OperationName.transcribeRecording,
+        args: { captureId, text },
+        actor: this.#owner,
+        source: 'transcription',
+      })
+      .catch((error: unknown) => {
+        // Waits like a failure, so a recording that keeps faulting doesn't hold up the ones after it.
+        this.#backOff(captureId, failed);
+        throw error;
+      });
     if (result.outcome === 'rejected') await this.#failed(captureId, failed, `The transcript could not be recorded: ${result.reason}`);
     else this.#retries.delete(captureId);
   }
 
   async #failed(captureId: string, alreadyShown: boolean, reason: string): Promise<void> {
-    const failures = (this.#retries.get(captureId)?.failures ?? 0) + 1;
-    const now = this.#clock().getTime();
+    const failures = this.#backOff(captureId, alreadyShown);
     this.#log.warn(`Transcribing the recording of voice capture ${captureId} failed (attempt ${failures}): ${reason}`);
-    if (!alreadyShown && failures <= this.#retryDelaysMs.length) {
-      this.#retries.set(captureId, { failures, dueAt: now + this.#retryDelaysMs[failures - 1]! });
-      return;
-    }
-    if (!alreadyShown) {
-      await this.#application.execute({
-        opId: crypto.randomUUID(),
-        name: OperationName.failTranscription,
-        args: { captureId, reason },
-        actor: this.#owner,
-        source: 'transcription',
-      });
-    }
-    this.#retries.set(captureId, { failures, dueAt: now + this.#failedRetryMs });
+    if (alreadyShown || failures <= this.#retryDelaysMs.length) return;
+    await this.#application.execute({
+      opId: crypto.randomUUID(),
+      name: OperationName.failTranscription,
+      args: { captureId, reason },
+      actor: this.#owner,
+      source: 'transcription',
+    });
+  }
+
+  /** Counts a failed attempt and schedules the next, returning how many have failed. */
+  #backOff(captureId: string, alreadyShown: boolean): number {
+    const failures = (this.#retries.get(captureId)?.failures ?? 0) + 1;
+    const delayMs = alreadyShown ? this.#failedRetryMs : (this.#retryDelaysMs[failures - 1] ?? this.#failedRetryMs);
+    this.#retries.set(captureId, { failures, dueAt: this.#clock().getTime() + delayMs });
+    return failures;
   }
 
   #schedule(delayMs: number): void {

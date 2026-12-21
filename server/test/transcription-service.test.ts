@@ -128,6 +128,8 @@ describe('an OpenAI-compatible transcription service', () => {
     const transcriber = openAiCompatibleTranscriber({ url, model: 'whisper-1', apiKey: 'wrong' });
     reply = () => ({ status: 401, body: { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error' } } });
     await assert.rejects(transcriber.transcribe(recording, ''), { message: 'The transcription service answered 401: Incorrect API key provided.' });
+    reply = () => ({ status: 400, body: { error: { message: `${'a'.repeat(299)}😀 and more` } } });
+    await assert.rejects(transcriber.transcribe(recording, ''), { message: `The transcription service answered 400: ${'a'.repeat(299)}\uFFFD` });
     reply = () => ({ status: 502, body: 'Bad gateway' });
     await assert.rejects(transcriber.transcribe(recording, ''), { message: 'The transcription service answered 502: Bad gateway' });
     reply = () => ({ status: 200, body: { words: [] } });

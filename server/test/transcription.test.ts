@@ -9,7 +9,9 @@ import { OperationName } from '@salamifocus/domain';
 import { RecordingStore } from '../src/recordings/store.ts';
 import { operationsFromCrud } from '../src/sync/crud.ts';
 import { vocabularyPrompt, type Recording, type Transcriber } from '../src/transcription/transcriber.ts';
-import { TranscriptionWorker } from '../src/transcription/worker.ts';
+import { TranscriptionWorker, type TranscriptionWorkerOptions } from '../src/transcription/worker.ts';
+import type { Application } from '../src/application/index.ts';
+import type { OperationRequest } from '../src/application/types.ts';
 import { createHarness, owner, renameRequest, request, type Harness } from './harness.ts';
 
 const placeholder = 'Voice capture, 13 Nov 2026, 08:30';
@@ -40,7 +42,8 @@ class ScriptedTranscriber implements Transcriber {
 
 let transcriber: ScriptedTranscriber;
 const quietLog = { warn() {}, error() {} };
-const worker = () => new TranscriptionWorker({ application: h.application, store, transcriber, owner, clock: h.clock.now, log: quietLog });
+const worker = (options: Partial<TranscriptionWorkerOptions> = {}) =>
+  new TranscriptionWorker({ application: h.application, store, transcriber, owner, clock: h.clock.now, log: quietLog, ...options });
 beforeEach(() => {
   transcriber = new ScriptedTranscriber();
 });
@@ -70,6 +73,22 @@ async function receivedVoiceCapture() {
 
 const task = async (taskId: string) => (await h.application.task(taskId))!;
 const callsFor = (captureId: string) => transcriber.calls.filter((call) => call.recording.captureId === captureId).length;
+
+/** The application, except that recording the operation `name` for `captureId` throws, as if the database had gone away. */
+function failingToRecord(name: string, captureId: string): Application {
+  return new Proxy(h.application, {
+    get(target, property) {
+      if (property === 'execute') {
+        return (operation: OperationRequest) =>
+          operation.name === name && (operation.args as { captureId?: string }).captureId === captureId
+            ? Promise.reject(new Error('Connection lost'))
+            : target.execute(operation);
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
 
 /** Transcribes everything still waiting, failing every other capture's attempt, so earlier tests' captures stay out of the way. */
 function only(captureId: string, answer: () => Promise<string>) {
@@ -207,6 +226,36 @@ describe('transcribing voice captures', () => {
       { ...transcribed.capture?.transcription, transcribedAt: undefined },
       { text: 'Book the ferry', transcribedAt: undefined, failure: null, failedAt: null },
     );
+  });
+
+  it('records a failure whose reason is cut short through an emoji', async () => {
+    const { taskId, captureId } = await receivedVoiceCapture();
+    only(captureId, async () => {
+      throw new Error(`${'a'.repeat(499)}😀`);
+    });
+    await worker({ retryDelaysMs: [] }).runDue();
+    assert.equal((await task(taskId)).capture?.transcription?.failure, `${'a'.repeat(499)}\uFFFD`);
+  });
+
+  it('keeps a recording whose outcome cannot be recorded from holding up the ones after it', async () => {
+    for (const operation of [OperationName.transcribeRecording, OperationName.failTranscription]) {
+      const stuck = await receivedVoiceCapture();
+      const next = await receivedVoiceCapture();
+      transcriber.answer = async ({ captureId }) => {
+        if (captureId === next.captureId) return 'Book the ferry';
+        if (captureId === stuck.captureId && operation === OperationName.transcribeRecording) return 'Pay the invoice';
+        throw new Error('Overloaded');
+      };
+      const w = worker({ application: failingToRecord(operation, stuck.captureId), retryDelaysMs: [] });
+      await assert.rejects(w.runDue(), /Connection lost/, operation);
+
+      // The next pass, after the worker's pause for a fault, goes on to the next recording without retrying this one.
+      h.clock.advance(minute);
+      await w.runDue();
+      assert.equal((await task(next.taskId)).title, 'Book the ferry', operation);
+      assert.equal(callsFor(stuck.captureId), 1, operation);
+      assert.equal((await task(stuck.taskId)).title, placeholder, operation);
+    }
   });
 
   it('tries a failed transcription again at once after a restart', async () => {

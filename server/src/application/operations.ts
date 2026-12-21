@@ -166,7 +166,8 @@ export const failTranscription: OperationDefinition<FailTranscriptionArgs> = {
   name: OperationName.failTranscription,
   parse(input) {
     const a = args.record(input);
-    const reason = args.text(a, 'reason').trim().slice(0, 500);
+    // Well formed, as a cut through an emoji leaves half of it, which Postgres refuses in JSON.
+    const reason = args.text(a, 'reason').trim().slice(0, 500).toWellFormed();
     return { captureId: args.uuid(a, 'captureId'), reason: reason || 'Transcription failed.' };
   },
   async apply(mutations, { captureId, reason }) {
