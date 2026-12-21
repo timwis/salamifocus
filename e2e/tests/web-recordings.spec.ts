@@ -70,6 +70,8 @@ test('a voice capture says its recording is still on the phone, then plays once 
   const player = page.getByLabel('Recording', { exact: true });
   await expect(player).toBeVisible();
   await expect.poll(() => player.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(1.5);
+  // From a data: URL, which Firefox starts at once even for a short recording, unlike a blob: URL.
+  expect(await player.getAttribute('src')).toMatch(/^data:audio\/aac;base64,/);
 });
 
 test('clicking a recording makes its row current, and a recording stops when its row leaves', async ({ page }) => {

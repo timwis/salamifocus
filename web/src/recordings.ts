@@ -63,12 +63,23 @@ const loaded = new Map<string, Promise<string>>();
 export function recordingUrl(captureId: string): Promise<string> {
   let url = loaded.get(captureId);
   if (!url) {
-    url = authorisedFetch(`/api/recordings/${captureId}`).then(async (response) => URL.createObjectURL(await response.blob()));
+    url = authorisedFetch(`/api/recordings/${captureId}`).then(async (response) => dataUrl(await response.blob()));
     // Tried again next time, for example once back online.
     url.catch(() => loaded.delete(captureId));
     loaded.set(captureId, url);
   }
   return url;
+}
+
+// Not a blob: URL. Firefox never treats one as able to play through, so it waits 15 seconds before playing an AAC
+// recording of about 3 to 5 seconds, for a sliver of audio past what it counts as loaded.
+function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 
 /** A recording loaded for an audio element, or whether it could not be. */
