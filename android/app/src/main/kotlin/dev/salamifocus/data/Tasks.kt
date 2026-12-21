@@ -63,6 +63,12 @@ val AppSchema = Schema(
             columns = listOf(Column.integer("size"), Column.text("sha256"), Column.text("received_at")),
             options = synced,
         ),
+        // Written by the server: a voice capture's original transcript, or why transcribing it has failed so far.
+        Table(
+            name = "transcriptions",
+            columns = listOf(Column.text("text"), Column.text("transcribed_at"), Column.text("failure"), Column.text("failed_at")),
+            options = synced,
+        ),
         // This phone's attempts to upload each recording, kept until the recording has arrived. Never synced.
         Table.localOnly(
             name = "recording_uploads",
@@ -98,9 +104,16 @@ private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.
 /** What a voice capture is called until its words are known: when it was made, on this phone's clock. */
 fun voiceCaptureTitle(capturedAt: Instant): String = "Voice capture, ${titleTime.format(capturedAt.atZone(ZoneId.systemDefault()))}"
 
+/** The title a voice capture takes from its transcript, or null when nothing was heard. This repeats domain/src/titles.ts. */
+fun titleFromTranscript(transcript: String): String? {
+    val title = transcript.replace(Regex("\\s+"), " ").trim()
+    return title.takeIf { Regex("[\\p{L}\\p{N}]").containsMatchIn(it) }
+}
+
 /**
  * [recordingId] is the capture id of a voice capture's recording, and null for other tasks. [recordingUploadError]
- * says why the last attempt to upload the recording failed.
+ * says why the last attempt to upload the recording failed. Once the server has the recording, [transcript] is what
+ * it was heard to say (empty when nothing was), or [transcriptionFailure] why transcribing it has failed so far.
  */
 data class InboxTask(
     val id: String,
@@ -108,6 +121,9 @@ data class InboxTask(
     val waitingToUpload: Boolean,
     val recordingId: String?,
     val recordingUploadError: String?,
+    val recordingArrived: Boolean,
+    val transcript: String?,
+    val transcriptionFailure: String?,
 )
 
 // Whether a local change to the task with this id has not uploaded yet. The
@@ -180,8 +196,10 @@ class Tasks(private val db: PowerSyncDatabase) {
     fun inbox(): Flow<List<InboxTask>> =
         db.watch(
             "SELECT t.id, t.title, ${waitingToUploadSql("t.id")} AS waiting, c.id AS recording_id, " +
-                "u.last_error AS recording_upload_error FROM tasks t " +
+                "u.last_error AS recording_upload_error, r.id IS NOT NULL AS recording_arrived, " +
+                "tr.text AS transcript, tr.failure AS transcription_failure FROM tasks t " +
                 "LEFT JOIN captures c ON c.task_id = t.id AND c.recording_type IS NOT NULL LEFT JOIN recording_uploads u ON u.id = c.id " +
+                "LEFT JOIN recordings r ON r.id = c.id LEFT JOIN transcriptions tr ON tr.id = c.id " +
                 "WHERE $IN_INBOX ORDER BY t.created_at DESC, t.id DESC",
         ) { cursor ->
             InboxTask(
@@ -190,6 +208,9 @@ class Tasks(private val db: PowerSyncDatabase) {
                 waitingToUpload = cursor.getLong("waiting") != 0L,
                 recordingId = cursor.getStringOptional("recording_id"),
                 recordingUploadError = cursor.getStringOptional("recording_upload_error"),
+                recordingArrived = cursor.getLong("recording_arrived") != 0L,
+                transcript = cursor.getStringOptional("transcript"),
+                transcriptionFailure = cursor.getStringOptional("transcription_failure"),
             )
         }
 

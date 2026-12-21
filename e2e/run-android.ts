@@ -33,6 +33,7 @@ const code = await run(
     argument('serverUrl', `${host}:${ports.androidSwitch}`),
     argument('directServerUrl', `${host}:${ports.server}`),
     argument('networkControl', `${host}:${ports.androidSwitchControl}`),
+    argument('transcriptionService', `${host}:${ports.transcription}`),
     ...process.argv.slice(2),
   ],
   join(import.meta.dirname, '../android'),

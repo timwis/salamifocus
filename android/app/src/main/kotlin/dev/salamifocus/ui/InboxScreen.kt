@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.powersync.sync.SyncStatusData
 import dev.salamifocus.SalamifocusApp
+import dev.salamifocus.data.InboxTask
+import dev.salamifocus.data.titleFromTranscript
 import dev.salamifocus.recording.RecordingService
 import dev.salamifocus.recording.RecordingState
 import kotlinx.coroutines.launch
@@ -82,6 +84,8 @@ fun InboxScreen(app: SalamifocusApp) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary,
                             )
+                        } else if (task.recordingArrived) {
+                            TranscriptNote(task)
                         }
                     }
                     task.recordingId?.let { RecordingControl(app, recorder, playback, it, kept) }
@@ -90,6 +94,25 @@ fun InboxScreen(app: SalamifocusApp) {
             }
         }
     }
+}
+
+/** How transcribing a voice capture is going, or what was said when its title no longer says it. */
+@Composable
+private fun TranscriptNote(task: InboxTask) {
+    val transcript = task.transcript
+    val heard = transcript?.let(::titleFromTranscript)
+    val (text, failed) = when {
+        transcript == null && task.transcriptionFailure != null -> "Transcription failed" to true
+        transcript == null -> "Waiting for transcript" to false
+        heard == null -> "No words heard" to false
+        heard != task.title.trim() -> "“$transcript”" to false
+        else -> return
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+    )
 }
 
 /** Plays a voice capture's recording, or stops it if it is still being recorded. */

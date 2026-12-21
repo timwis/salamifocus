@@ -32,6 +32,9 @@ import dev.salamifocus.ui.CaptureActivity
 import dev.salamifocus.ui.MainActivity
 import dev.salamifocus.ui.RecordActivity
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -55,6 +58,8 @@ import java.util.UUID
  *   the simulated web client (defaults to serverUrl)
  * - networkControl: the network switch's control address; offline tests are
  *   skipped without it
+ * - transcriptionService: the stand-in transcription service the server uses
+ *   (e2e/support/transcription.ts); transcription tests are skipped without it
  * - password: the owner password (default "salami")
  */
 @RunWith(AndroidJUnit4::class)
@@ -66,6 +71,7 @@ class CaptureToInboxTest {
     private val serverUrl = args.getString("serverUrl") ?: "http://10.0.2.2:3100"
     private val directServerUrl = args.getString("directServerUrl") ?: serverUrl
     private val networkControl = args.getString("networkControl")
+    private val transcriptionService = args.getString("transcriptionService")
     private val password = args.getString("password") ?: "salami"
     private val app get() = ApplicationProvider.getApplicationContext<SalamifocusApp>()
     private val run = UUID.randomUUID().toString().take(8)
@@ -170,6 +176,37 @@ class CaptureToInboxTest {
         val play = hasTestTag("play") and hasAnyAncestor(hasText(renamed))
         compose.onNode(play).performClick()
         compose.onNode(play and hasText("Stop playing")).assertExists()
+    }
+
+    @Test
+    fun aVoiceCaptureTakesItsTranscriptAsItsTitleAndStillPlaysOnThePhone() {
+        assumeTrue("Needs the transcriptionService argument", transcriptionService != null)
+        scenario?.close()
+        val heard = "Book the Zanzibar ferry $run"
+        val captureId = recordVoiceCapture { answerTranscription(it, buildJsonObject { put("text", heard); put("delayMs", 10_000) }) }
+        val placeholder = titleOf(captureId)
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForRow(placeholder, "Waiting for transcript")
+        waitForTask(heard, waitingToUpload = false)
+        val play = hasTestTag("play") and hasAnyAncestor(hasText(heard))
+        compose.onNode(play).performClick()
+        compose.onNode(play and hasText("Stop playing")).assertExists()
+
+        // Renamed on the desktop, the transcript shows beside the new title.
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        assertEquals("applied", web.rename(taskIdOf(captureId), "Ferry tickets $run"))
+        waitForRow("Ferry tickets $run", "“$heard”")
+    }
+
+    @Test
+    fun aFailedTranscriptionShowsAsFailedOnThePhone() {
+        assumeTrue("Needs the transcriptionService argument", transcriptionService != null)
+        scenario?.close()
+        val captureId = recordVoiceCapture { answerTranscription(it, buildJsonObject { put("status", 503); put("error", "Overloaded") }) }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForRow(titleOf(captureId), "Transcription failed")
     }
 
     @Test
@@ -311,8 +348,11 @@ class CaptureToInboxTest {
         compose.onNodeWithText("Could not save “$failed”", substring = true).assertExists()
     }
 
-    /** Records a couple of seconds from the Record shortcut's screen and returns the capture's id. */
-    private fun recordVoiceCapture(whenSaved: String? = null): String {
+    /**
+     * Records a couple of seconds from the Record shortcut's screen and returns the capture's id. [whileRecording] gets
+     * the id before the recording can be uploaded.
+     */
+    private fun recordVoiceCapture(whenSaved: String? = null, whileRecording: (captureId: String) -> Unit = {}): String {
         InstrumentationRegistry.getInstrumentation().uiAutomation.apply {
             grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
@@ -320,6 +360,8 @@ class CaptureToInboxTest {
         app.recordingState.value = RecordingState.Idle
         ActivityScenario.launch(RecordActivity::class.java).use {
             waitForText("Stop and save")
+            compose.waitUntil(timeoutMillis = 10_000) { app.recordingState.value is RecordingState.Recording }
+            whileRecording((app.recordingState.value as RecordingState.Recording).captureId)
             Thread.sleep(2_000)
             compose.onNodeWithText("Stop and save").performClick()
             waitForText("Saved on this phone")
@@ -329,6 +371,16 @@ class CaptureToInboxTest {
     }
 
     private fun queuedChanges(): Long = runBlocking { app.database.get("SELECT count(*) AS n FROM ps_crud") { it.getLong("n") } }
+
+    private fun titleOf(captureId: String): String = runBlocking {
+        app.database.get("SELECT t.title FROM tasks t JOIN captures c ON c.task_id = t.id WHERE c.id = ?", listOf(captureId)) { it.getString("title") }
+    }
+
+    /** Decides what the stand-in transcription service hears in a capture's recording. */
+    private fun answerTranscription(captureId: String, answer: JsonObject) {
+        val request = Request.Builder().url("$transcriptionService/answers/$captureId").put(answer.toString().toRequestBody()).build()
+        OkHttpClient().newCall(request).execute().use { assertTrue(it.isSuccessful) }
+    }
 
     private fun taskIdOf(captureId: String): String = runBlocking {
         app.database.get("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
