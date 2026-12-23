@@ -55,7 +55,7 @@ The app server transcribes each voice capture once its recording has arrived, th
 
 A self-hosted server with the same API, such as speaches, can take the hosted service's place: run it as another container on the `internal` network and point `TRANSCRIPTION_URL` at it.
 
-A failed transcription is tried again after 1, 5 and 30 minutes. After that it shows as failed in the clients, and is tried again every 6 hours and whenever the app server starts, so fixing the configuration and restarting is enough. The recording is never changed. OpenAI refuses recordings over 25 MB, about 50 minutes at the phone's bit rate.
+A failed transcription is tried again after 1, 5 and 30 minutes. After that it shows as failed in the clients, and is tried again every 6 hours and whenever the app server starts, so fixing the configuration and restarting is enough. The recording is never changed. The phone stops recording after a minute, so recordings stay far below OpenAI's 25 MB limit.
 
 ## Updating
 
@@ -180,7 +180,7 @@ adb shell am start -W -n dev.salamifocus/.ui.CaptureActivity   # TotalTime: firs
 adb logcat -d | grep "Fully drawn dev.salamifocus"              # keyboard up, ready to type
 ```
 
-To speak a capture instead, drag out **Record** the same way. It starts recording at once, asking for the microphone the first time. Recording carries on with the screen locked; stop it on screen or with **Stop and save** in the notification. Its Inbox task, titled with the time, is saved on the phone at once and uploads like any other change. The recording uploads separately, in the background once there is a network, and the phone keeps its own copy to play from the Inbox, deleting it once the server has it and the task has left the Inbox. A voice capture in the phone's Inbox says it is waiting to upload until its recording has uploaded too, with the reason if the last try failed; a failed upload is tried again later, and straight away when the app is next opened. Once uploaded, the recording can be played on the desktop. A phone call, or anything else that takes the microphone, ends the recording and keeps what was said.
+To speak a capture instead, drag out **Record** the same way. It starts recording at once, asking for the microphone the first time. Recording carries on with the screen locked; stop it on screen or with **Stop and save** in the notification. Its Inbox task, titled with the time, is saved on the phone at once and uploads like any other change. The recording uploads separately, in the background once there is a network, and the phone keeps its own copy to play from the Inbox, deleting it once the server has it and the task has left the Inbox. A voice capture in the phone's Inbox says it is waiting to upload until its recording has uploaded too, with the reason if the last try failed; a failed upload is tried again later, and straight away when the app is next opened. Once uploaded, the recording can be played on the desktop, and the server transcribes it (see [Transcription](#transcription)); the transcript replaces the time in the title, unless the title has already been changed. A phone call, or anything else that takes the microphone, ends the recording and keeps what was said. So does reaching a minute: captures take seconds, so this only catches a recording left running, from a pocket dial for example.
 
 To measure how long **Record** takes to start recording from a stopped app, once the microphone is allowed and with the phone unlocked:
 
