@@ -289,7 +289,7 @@ const translators: Record<string, (entries: CrudEntry[], beneath: string[] | und
         throw new Malformed('Reopening a task must only clear when tasks were completed or dropped, and remove next occurrences.');
       }
     }
-    return { taskId: id };
+    return { taskId: id, reopened: [id, ...alongside(entries, 'tasks')] };
   },
 
   [OperationName.deferTask](entries) {

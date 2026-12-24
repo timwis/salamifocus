@@ -175,6 +175,33 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
   }
 }
 
+/**
+ * Called when a device finishes something already finished. What was done first stands; the user is told if that was
+ * something else, as when it was dropped on one device and completed on another.
+ */
+export async function raiseFinished(mutations: Mutations, { entity, row, end, at }: Closing): Promise<void> {
+  if (!mutations.performed.shown || row[end] !== null) return;
+  const first = row.completed_at === null ? 'dropped_at' : 'completed_at';
+  await mutations.raise(ConflictKind.refused, entity, row.id as string, {
+    edit: mutations.performed.edit,
+    other: await mutations.lastEdit(entity, row.id as string, [first]),
+    changes: [{ entity, entityId: row.id as string, kind: 'update', before: { [end]: null }, after: { [end]: at } }],
+    reason: `It had already been ${ends[first]}.`,
+  });
+}
+
+/** Tells the user that reopening a task has brought back something it is in, finished without the device knowing. */
+export async function raiseReopened(mutations: Mutations, entity: 'task' | 'project', row: Row, taskId: string): Promise<void> {
+  const columns = (['completed_at', 'dropped_at'] as const).filter((column) => row[column] !== null);
+  if (columns.length === 0) return;
+  await mutations.raise(ConflictKind.reopened, entity, row.id as string, {
+    edit: mutations.performed.edit,
+    other: await mutations.lastEdit(entity, row.id as string, columns),
+    changes: [{ entity, entityId: row.id as string, kind: 'update', before: Object.fromEntries(columns.map((c) => [c, row[c]!])), after: Object.fromEntries(columns.map((c) => [c, null])) }],
+    reopenedFor: taskId,
+  });
+}
+
 /** The nearest folder or tag to one given, going up from it, that has not been deleted; null at the top level. */
 export async function nearestSurviving(mutations: Mutations, entity: 'folder' | 'tag', id: string | null): Promise<{ id: string | null; closed: Closed | null }> {
   let closed: Closed | null = null;

@@ -1,6 +1,6 @@
 import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, scopeFolderColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import { keepUnseen, nearestSurviving, raiseOutside } from './containers.ts';
+import { keepUnseen, nearestSurviving, raiseFinished, raiseOutside } from './containers.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { beneathOf } from './recurrence.ts';
@@ -317,9 +317,10 @@ export const completeProject: OperationDefinition<CompleteProjectArgs> = {
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
-    if (project.completed_at !== null || project.dropped_at !== null) return;
+    const closing = { entity: 'project', row: project, end: 'completed_at', at: completedAt } as const;
+    if (project.completed_at !== null || project.dropped_at !== null) return raiseFinished(mutations, closing);
     if (project.deleted_at !== null) return editDeleted(mutations, 'project', project, { completed_at: completedAt });
-    await keepUnseen(mutations, { entity: 'project', row: project, end: 'completed_at', at: completedAt }, beneath);
+    await keepUnseen(mutations, closing, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
     for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
@@ -346,9 +347,10 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
     await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
-    if (project.completed_at !== null || project.dropped_at !== null) return;
+    const closing = { entity: 'project', row: project, end: 'dropped_at', at: droppedAt } as const;
+    if (project.completed_at !== null || project.dropped_at !== null) return raiseFinished(mutations, closing);
     if (project.deleted_at !== null) return editDeleted(mutations, 'project', project, { dropped_at: droppedAt });
-    await keepUnseen(mutations, { entity: 'project', row: project, end: 'dropped_at', at: droppedAt }, beneath);
+    await keepUnseen(mutations, closing, beneath);
     await mutations.update('project', projectId, { dropped_at: droppedAt });
   },
 };

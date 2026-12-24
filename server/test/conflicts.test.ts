@@ -711,6 +711,66 @@ describe('undoing a deletion', () => {
   });
 });
 
+describe('finishing and reopening on different devices', () => {
+  const reopen = (...ids: string[]): Entry[] => ids.flatMap((id) => patch('tasks', id, { completed_at: null }, { completed_at: '2026-11-13T07:00:00.000Z' }));
+
+  it('says so when reopening a task brings back what it is in, finished elsewhere', async () => {
+    for (const [name, column, word] of [
+      [OperationName.completeProject, 'completed_at', 'Completed'],
+      [OperationName.dropProject, 'dropped_at', 'Dropped'],
+    ] as const) {
+      const projectId = await project();
+      const paint = await task('Paint', { projectId });
+      const sand = await task('Sand', { projectId, parentId: paint });
+      await perform(OperationName.completeTask, { taskId: sand });
+      await phone(OperationName.completeTask, alongside('tasks', paint, 'completed_at'), { at: '07:15' });
+      await phone(name, alongside('projects', projectId, column), { at: '07:15', beneath: [] });
+
+      assert.equal(await desktop(OperationName.reopenTask, reopen(sand), { at: '08:30' }), 'applied');
+
+      assert.deepEqual(await outline(projectId), ['Paint', '  Sand']);
+      assert.deepEqual([await isOpen(sand), await isOpen(paint)], [true, true]);
+      assert.deepEqual(await about(sand), []);
+      assert.equal((await worded((await about(paint))[0]!)).message, `Completed on the phone (${on('07:15')}), but brought back by reopening “Sand”, which is in it, on the desktop (${on('08:30')}).`);
+      assert.equal((await worded((await about(projectId))[0]!)).message, `${word} on the phone (${on('07:15')}), but brought back by reopening “Sand”, which is in it, on the desktop (${on('08:30')}).`);
+    }
+  });
+
+  it('says nothing when the device knew what it was bringing back', async () => {
+    const projectId = await project();
+    const paint = await task('Paint', { projectId });
+    const sand = await task('Sand', { projectId, parentId: paint });
+    await perform(OperationName.completeProject, { projectId });
+
+    await desktop(OperationName.reopenProject, patch('projects', projectId, { completed_at: null }, { completed_at: '2026-11-13T07:00:00.000Z' }));
+    await desktop(OperationName.reopenTask, reopen(sand, paint));
+
+    assert.deepEqual([await isOpen(sand), await isOpen(paint)], [true, true]);
+    assert.deepEqual(await about(sand, paint, projectId), []);
+  });
+
+  it('keeps the first when something is completed on one device and dropped on another, and lists the other', async () => {
+    const [taskId, projectId] = [await task('Paint'), await project()];
+    await phone(OperationName.dropTask, alongside('tasks', taskId, 'dropped_at'), { at: '07:15', beneath: [] });
+    await phone(OperationName.completeProject, alongside('projects', projectId, 'completed_at'));
+
+    await desktop(OperationName.completeTask, alongside('tasks', taskId, 'completed_at'), { at: '08:30' });
+    await desktop(OperationName.dropProject, alongside('projects', projectId, 'dropped_at'), { beneath: [] });
+
+    const [saved] = await h.sql`SELECT completed_at, dropped_at IS NOT NULL AS dropped FROM tasks WHERE id = ${taskId}`;
+    assert.deepEqual({ ...saved }, { completed_at: null, dropped: true });
+    const [conflict, ...others] = [...(await about(taskId)), ...(await about(projectId))];
+    assert.deepEqual(others.map((c) => c.kind), ['refused']);
+    assert.equal((await worded(conflict!)).message, `Completed on the desktop (${on('08:30')}), but that could not be done. It had already been dropped.`);
+  });
+
+  it('says nothing when both devices did the same', async () => {
+    const taskId = await task('Paint');
+    for (const device of [phone, desktop]) await device(OperationName.completeTask, alongside('tasks', taskId, 'completed_at'));
+    assert.deepEqual(await about(taskId), []);
+  });
+});
+
 describe('dealing with a conflict', () => {
   it('stops listing it, once, whichever device does so', async () => {
     const taskId = await task('Buy paint');

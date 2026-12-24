@@ -14,6 +14,8 @@ export const ConflictKind = {
   relocated: 'relocated',
   /** Something was changed on one device and deleted on another. It stays deleted, with the change kept. */
   deleted: 'deleted',
+  /** Something finished on one device was brought back by reopening a task inside it on another. */
+  reopened: 'reopened',
 } as const;
 
 export type ConflictKind = (typeof ConflictKind)[keyof typeof ConflictKind];
@@ -36,6 +38,8 @@ export interface ConflictDetails {
   reason?: string;
   /** What something was put in, and what became of that. */
   container?: { entity: string; id: string; became?: 'completed' | 'dropped' | 'deleted' };
+  /** The id of the task whose reopening brought something back. */
+  reopenedFor?: string;
 }
 
 export interface Conflict {
@@ -83,7 +87,7 @@ const whereAndWhen = (edit: ConflictEdit | null, now: Date) => (edit ? `${where(
 /** The ids of the items a conflict refers to, whose names `describeConflict` needs. */
 export function itemsIn({ entityId, details }: Conflict): string[] {
   const values = details.changes.flatMap(({ before, after }) => [...Object.entries(before ?? {}), ...Object.entries(after ?? {})]);
-  return [...new Set([entityId, ...(details.container ? [details.container.id] : []), ...values.flatMap(([column, value]) => (column.endsWith('_id') && typeof value === 'string' ? [value] : []))])];
+  return [...new Set([entityId, ...(details.container ? [details.container.id] : []), ...(details.reopenedFor ? [details.reopenedFor] : []), ...values.flatMap(([column, value]) => (column.endsWith('_id') && typeof value === 'string' ? [value] : []))])];
 }
 
 /** A conflict in words, given what the items it refers to are called now, by id. */
@@ -108,7 +112,7 @@ function nameGiven({ entityId, details }: Conflict): string | null {
 }
 
 function messageOf({ kind, details }: Conflict, names: Record<string, string>, now: Date): string {
-  const { edit, other, reason, container } = details;
+  const { edit, other, reason, container, reopenedFor } = details;
   switch (kind) {
     case ConflictKind.overwritten:
       return `Changed in two places. The change made ${whereAndWhen(edit, now)} replaced the one made ${whereAndWhen(other, now)}.`;
@@ -122,6 +126,10 @@ function messageOf({ kind, details }: Conflict, names: Record<string, string>, n
     }
     case ConflictKind.deleted:
       return `Changed ${whereAndWhen(edit, now)}, but deleted ${whereAndWhen(other, now)}. It is still deleted. Undoing the deletion brings it back with the change.`;
+    case ConflictKind.reopened: {
+      const finished = details.changes.some(({ before }) => before?.completed_at) ? 'Completed' : 'Dropped';
+      return `${finished} ${whereAndWhen(other, now)}, but brought back by reopening “${names[reopenedFor ?? ''] ?? 'something'}”, which is in it, ${whereAndWhen(edit, now)}.`;
+    }
     default:
       return `Something done ${whereAndWhen(edit, now)} needs checking.`;
   }

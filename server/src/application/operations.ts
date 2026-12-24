@@ -4,7 +4,7 @@ import { resolveConflict } from './conflicts.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
-import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, raiseLanded } from './containers.ts';
+import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, raiseFinished, raiseLanded, raiseReopened } from './containers.ts';
 import { checkParent, nestTask } from './prerequisites.ts';
 import { editDeleted, undoDeletion } from './undeletion.ts';
 import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
@@ -311,9 +311,10 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     // Completed on two devices (or dropped or deleted on the other): the first stands, and creates the one next occurrence.
-    if (task.completed_at !== null || task.dropped_at !== null) return;
+    const closing = { entity: 'task', row: task, end: 'completed_at', at: completedAt } as const;
+    if (task.completed_at !== null || task.dropped_at !== null) return raiseFinished(mutations, closing);
     if (task.deleted_at !== null) return editDeleted(mutations, 'task', task, { completed_at: completedAt });
-    await keepUnseen(mutations, { entity: 'task', row: task, end: 'completed_at', at: completedAt }, beneath);
+    await keepUnseen(mutations, closing, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
     for (const t of beneathOf(taskId, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
@@ -340,12 +341,16 @@ async function markDropped(mutations: Mutations, { taskId, droppedAt, beneath }:
   await mutations.lock('task-hierarchy');
   const task = await mutations.read('task', taskId);
   if (!task) throw new Rejection('not_found', 'That task no longer exists.');
-  if (task.completed_at !== null || task.dropped_at !== null) return null;
+  const closing = { entity: 'task', row: task, end: 'dropped_at', at: droppedAt } as const;
+  if (task.completed_at !== null || task.dropped_at !== null) {
+    await raiseFinished(mutations, closing);
+    return null;
+  }
   if (task.deleted_at !== null) {
     await editDeleted(mutations, 'task', task, { dropped_at: droppedAt });
     return null;
   }
-  await keepUnseen(mutations, { entity: 'task', row: task, end: 'dropped_at', at: droppedAt }, beneath);
+  await keepUnseen(mutations, closing, beneath);
   await mutations.update('task', taskId, { dropped_at: droppedAt });
   return task;
 }
@@ -401,6 +406,8 @@ export const deleteTask: OperationDefinition<DeleteTaskArgs> = {
 
 export interface ReopenTaskArgs {
   taskId: string;
+  /** The tasks reopened on the device, or undefined to bring back what it is in without telling the user. */
+  reopened: string[] | undefined;
 }
 
 /**
@@ -413,9 +420,9 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
   name: OperationName.reopenTask,
   parse(input) {
     const a = args.record(input);
-    return { taskId: args.uuid(a, 'taskId') };
+    return { taskId: args.uuid(a, 'taskId'), reopened: args.optionalUuids(a, 'reopened') };
   },
-  async apply(mutations, { taskId }) {
+  async apply(mutations, { taskId, reopened: known }) {
     await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
@@ -432,6 +439,12 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     // Nothing left to reopen when another device has done it already.
     const reopened = chain.filter((t) => t.completed_at !== null || t.dropped_at !== null);
     const projectId = task.project_id as string | null;
+    if (known) {
+      for (const t of reopened) if (!known.includes(t.id as string)) await raiseReopened(mutations, 'task', t, taskId);
+      // A device reopens a project it knows to be finished in an operation of its own, before this one.
+      const project = projectId === null ? null : await mutations.read('project', projectId);
+      if (project) await raiseReopened(mutations, 'project', project, taskId);
+    }
     if (projectId !== null) await mutations.update('project', projectId, { completed_at: null, dropped_at: null });
     // Each next occurrence is compared with what its completion made before any is taken away, as the client does,
     // since taking one away changes what the tasks above it would have copied.

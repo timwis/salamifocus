@@ -14,6 +14,8 @@ Devices work offline, so two of them can change the same thing without either ha
 2. **A change the server refuses is listed with the reason.** Two tasks each moved beneath the other would form a loop, so the second move is refused and that task stays where it was. Sync takes the refused change back on the device that made it, which without this would look as if it had never been made.
 3. **Work is never finished or deleted by someone who had not seen it.** A task added on one device beneath something that another completed, dropped or deleted lands in the nearest place that is still open: beside what it was put in, further up if that is closed too, or in the Inbox if the project is. It does not matter which reached the server first. Folders, projects and tags put inside a deleted folder or tag likewise go to the nearest one left. Each is listed with where it was put and what became of that.
 4. **A change to something deleted: the deletion stands, and the change is kept on the deleted item.** This holds whichever reached the server first. The conflict offers to undo the deletion, which brings back everything that deletion took, with the change. A tag put on a task after the tag was deleted is held in the conflict instead, since a deleted tag is on no tasks, and is put back in the same way.
+5. **Finished twice in different ways: the first stands.** If one device completes something and another drops it, whichever reaches the server second is listed as refused.
+6. **Reopening a task brings back what it is in**, since a task cannot be to do inside something finished. If another device had finished that without this one knowing, each thing brought back is listed.
 
 ## Alternatives considered
 
