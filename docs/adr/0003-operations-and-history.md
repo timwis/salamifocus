@@ -21,7 +21,7 @@ Ticket 03 needs to define identity, attribution, exactly-once application and or
    - validates and applies the operation;
    - writes the `operations` row (name, actor, source, outcome, what was submitted, when it was performed and when it was received) and one `changes` row per row created, updated or deleted, with before and after values.
 
-   Mutations go through a single recorder (`server/src/application/mutations.ts`), so an operation cannot change state without producing change records.
+   Mutations go through a single recorder (`server/src/application/mutations.ts`), so an operation cannot change state without producing change records. `server/test/change-records.test.ts` holds every operation to that, and a new operation has to add an example there.
 
 5. **Rejections.** A business-rule refusal (blank title, unknown task, malformed rows, unknown operation) is recorded with its reason and the submitted rows, and acknowledged with 200. Sync then reverts the client's optimistic write. Only faults (for example, the database being unavailable) return an error status, so the client retries them. A server bug therefore stalls a client's queue until it is fixed, rather than losing its writes.
 

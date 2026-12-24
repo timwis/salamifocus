@@ -1,7 +1,8 @@
 import type { TransactionSql } from '../db.ts';
 import { Rejection } from './rejection.ts';
 
-const tables = {
+/** The table each entity's rows are in. */
+export const tables = {
   task: 'tasks',
   capture: 'captures',
   recording: 'recordings',
