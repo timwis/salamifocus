@@ -154,6 +154,8 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           rejection_reason: rejection?.message ?? null,
           submitted: tx.json((request.submitted ?? request.args ?? null) as never),
           recorded_at: now,
+          // A client's clock can be ahead, but nothing is performed after it arrives.
+          performed_at: request.performedAt && Date.parse(request.performedAt) < Date.parse(now) ? request.performedAt : now,
         })}`;
 
       if (rejection) return { opId, outcome: 'rejected', code: rejection.code, reason: rejection.message, duplicate: false };
@@ -590,10 +592,14 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     return rows.map(captureView);
   }
 
-  /** Applied operations that changed the task, its capture or its tags, or else the folder, project or tag, oldest first. */
+  /**
+   * Applied operations that changed the task, its capture or its tags, or else the folder, project or tag, in the
+   * order they were applied, so each one's before values are what the one before it left.
+   */
   async function history(id: string): Promise<HistoryEntry[]> {
     const rows = await sql`
       SELECT o.id AS op_id, o.name, o.actor_type, o.actor_id, o.source, o.recorded_at,
+             COALESCE(o.performed_at, o.recorded_at) AS performed_at,
              ch.entity, ch.entity_id, ch.kind, ch.before, ch.after
       FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE (ch.entity IN ('task', 'folder', 'project', 'tag') AND ch.entity_id = ${id}::uuid)
@@ -609,6 +615,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           operation: row.name,
           actor: { type: row.actor_type, id: row.actor_id } as Actor,
           source: row.source,
+          performedAt: row.performed_at,
           recordedAt: row.recorded_at,
           changes: [],
         };

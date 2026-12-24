@@ -35,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
 
 /** Speaking a capture from the home-screen shortcut, with the real recorder, signed out. */
 @RunWith(AndroidJUnit4::class)
@@ -190,6 +191,8 @@ class VoiceCaptureTest {
         runBlocking { app.recordings.recover(app.recordings.unadded()) }
 
         assertEquals(voiceCaptureTitle(cutOff.capturedAt), capturedTitle(cutOff.captureId))
+        // History says when it was spoken, not when it was recovered.
+        assertEquals(cutOff.capturedAt.toEpochMilli(), performedAt(cutOff.captureId).toEpochMilli())
         assertTrue(secondsOfAudio(app.recordings.file(cutOff.captureId)) > 0.5)
         assertEquals(emptyList<UnaddedRecording>(), app.recordings.unadded())
     }
@@ -208,6 +211,14 @@ class VoiceCaptureTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.grantRuntimePermission(app.packageName, Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** When the capture waiting to upload says it was made. */
+    private fun performedAt(captureId: String): Instant = runBlocking {
+        app.database.get(
+            "SELECT json_extract(json_extract(data, '$.metadata'), '$.at') AS at FROM ps_crud WHERE json_extract(data, '$.id') = ?",
+            listOf(captureId),
+        ) { Instant.parse(it.getString("at")) }
     }
 
     private fun capturedTitle(captureId: String): String? = runBlocking {

@@ -95,6 +95,30 @@ describe('uploading a client transaction', () => {
     assert.equal((await h.application.history(capture.taskId)).length, 1);
   });
 
+  it('records when an edit was made, not only when it reached the server', async () => {
+    const capture = captureTransaction('Renew passport');
+    await upload(capture.entries);
+    const edit = (title: string, metadata: Record<string, unknown>) =>
+      upload([{ op: 'PATCH', table: 'tasks', id: capture.taskId, data: { title }, metadata: JSON.stringify({ op_id: crypto.randomUUID(), op: OperationName.renameTask, ...metadata }) }]);
+    const received = h.clock.now().toISOString();
+
+    await edit('Made offline', { at: '2026-11-12T18:20:00.000Z' });
+    await edit('Made on a device whose clock is ahead', { at: '2030-01-01T00:00:00.000Z' });
+    await edit('Made by a client that does not say when', {});
+    await edit('Made by a client that does not make sense', { at: 'yesterday' });
+
+    const [, ...edits] = await h.application.history(capture.taskId);
+    assert.deepEqual(
+      edits.map(({ performedAt, recordedAt }) => ({ performedAt, recordedAt })),
+      ['2026-11-12T18:20:00.000Z', received, received, received].map((performedAt) => ({ performedAt, recordedAt: received })),
+    );
+  });
+
+  it('tags each operation with the time it was performed', () => {
+    const at = new Date('2026-11-12T18:20:00.000Z');
+    assert.deepEqual(JSON.parse(operationMetadata(OperationName.renameTask, 'an-id', at)), { op_id: 'an-id', op: 'rename_task', at: at.toISOString() });
+  });
+
   it('records and acknowledges a rejected operation so the queue keeps moving', async () => {
     const capture = captureTransaction('Email landlord');
     await upload(capture.entries);

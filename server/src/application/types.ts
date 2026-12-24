@@ -13,6 +13,8 @@ export interface OperationRequest {
   sessionId?: string | null;
   /** The kind of client the operation came through, for example "android". */
   source?: string | null;
+  /** When it was performed, on the client's clock. An edit made offline is only received later. */
+  performedAt?: string | null;
   /** The raw submission to keep alongside the outcome. Defaults to `args`. */
   submitted?: unknown;
   /** Set by an adapter that already knows the submission cannot be applied. */
@@ -183,6 +185,9 @@ export interface HistoryEntry {
   operation: string;
   actor: Actor;
   source: string | null;
+  /** When it was performed, or when the server received it if the client did not say. */
+  performedAt: string;
+  /** When the server received and applied it. */
   recordedAt: string;
   changes: ChangeView[];
 }

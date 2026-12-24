@@ -13,6 +13,8 @@ export interface CrudEntry {
 export interface SubmittedOperation {
   opId: string;
   name: string;
+  /** When the client says it was performed, if it does. */
+  performedAt: string | null;
   args: unknown;
   submitted: CrudEntry[];
   invalid?: { code: string; reason: string };
@@ -27,16 +29,17 @@ class Malformed extends Error {}
  * checked against the shape that operation is allowed to have.
  */
 export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
-  const groups: { opId: string | null; name: string | null; entries: CrudEntry[] }[] = [];
+  const groups: (Metadata & { entries: CrudEntry[] })[] = [];
   for (const entry of entries) {
-    const { opId, name } = readMetadata(entry.metadata);
+    const metadata = readMetadata(entry.metadata);
+    const { opId } = metadata;
     const last = groups.at(-1);
     if (last && opId !== null && last.opId === opId) last.entries.push(entry);
-    else groups.push({ opId, name, entries: [entry] });
+    else groups.push({ ...metadata, entries: [entry] });
   }
 
-  return groups.map(({ opId, name, entries: group }) => {
-    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', submitted: group };
+  return groups.map(({ opId, name, performedAt, entries: group }) => {
+    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, submitted: group };
     if (opId === null || name === null) {
       return { ...base, args: null, invalid: { code: 'missing_metadata', reason: 'The change was not tagged with an operation.' } };
     }
@@ -51,16 +54,24 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
   });
 }
 
-function readMetadata(metadata: string | null | undefined): { opId: string | null; name: string | null } {
-  if (!metadata) return { opId: null, name: null };
+interface Metadata {
+  opId: string | null;
+  name: string | null;
+  performedAt: string | null;
+}
+
+function readMetadata(metadata: string | null | undefined): Metadata {
+  const none = { opId: null, name: null, performedAt: null };
+  if (!metadata) return none;
   try {
     const parsed = JSON.parse(metadata);
     return {
       opId: typeof parsed?.op_id === 'string' && parsed.op_id !== '' ? parsed.op_id : null,
       name: typeof parsed?.op === 'string' ? parsed.op : null,
+      performedAt: typeof parsed?.at === 'string' && !Number.isNaN(Date.parse(parsed.at)) ? new Date(parsed.at).toISOString() : null,
     };
   } catch {
-    return { opId: null, name: null };
+    return none;
   }
 }
 

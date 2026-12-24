@@ -53,9 +53,11 @@ export type OperationName = (typeof OperationName)[keyof typeof OperationName];
 export interface OperationMetadata {
   op_id: string;
   op: OperationName;
+  /** When it was performed, on the device's clock. It can reach the server much later. */
+  at: string;
 }
 
-export function operationMetadata(op: OperationName, opId: string = crypto.randomUUID()): string {
-  const metadata: OperationMetadata = { op_id: opId, op };
+export function operationMetadata(op: OperationName, opId: string = crypto.randomUUID(), at: Date = new Date()): string {
+  const metadata: OperationMetadata = { op_id: opId, op, at: at.toISOString() };
   return JSON.stringify(metadata);
 }

@@ -90,10 +90,12 @@ object OperationName {
     const val CAPTURE_VOICE = "capture_voice"
 }
 
-fun operationMetadata(op: String, opId: String = UUID.randomUUID().toString()): String =
+/** `at` is when the operation was performed, which can be long before it is written or uploaded. */
+fun operationMetadata(op: String, opId: String = UUID.randomUUID().toString(), at: Instant = Instant.now()): String =
     buildJsonObject {
         put("op_id", opId)
         put("op", op)
+        put("at", timestamp.format(at))
     }.toString()
 
 // Always three fraction digits, like JavaScript's toISOString(), so stored times sort as text.
@@ -176,7 +178,7 @@ class Tasks(private val db: PowerSyncDatabase) {
             tx.getOptional("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
                 ?: UUID.randomUUID().toString().also { taskId ->
                     val now = timestamp.format(capturedAt)
-                    val metadata = operationMetadata(OperationName.CAPTURE_VOICE)
+                    val metadata = operationMetadata(OperationName.CAPTURE_VOICE, at = capturedAt)
                     tx.execute(
                         "INSERT INTO tasks (id, title, created_at, _metadata) VALUES (?, ?, ?, ?)",
                         listOf(taskId, voiceCaptureTitle(capturedAt), now, metadata),
