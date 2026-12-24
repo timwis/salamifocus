@@ -107,7 +107,8 @@ export function Shell() {
 
   function closeDialog() {
     flushSync(() => setDialog(null));
-    returnFocus();
+    // The browser has already put focus back, unless its element is gone, and the user may have moved it since.
+    if (focusIsLost()) returnFocus();
   }
 
   useLayoutEffect(() => {

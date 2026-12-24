@@ -443,3 +443,36 @@ test('? shows the shortcuts over any region, and closing them goes back to it', 
   await expect(page.getByLabel('Title')).toHaveValue(`${task}?`);
   await expect(shortcuts).toBeHidden();
 });
+
+test('moving on straight after closing a dialog is not undone when the browser reports it closed', async ({ page }) => {
+  // Browsers send the close event a moment after closing the dialog; a busy one takes longer.
+  await page.addInitScript(() => {
+    const late = new WeakSet<Event>();
+    window.addEventListener(
+      'close',
+      (event) => {
+        if (late.has(event)) return;
+        event.stopImmediatePropagation();
+        const again = new Event('close');
+        late.add(again);
+        setTimeout(() => {
+          event.target?.dispatchEvent(again);
+          document.documentElement.dataset.closed = 'true';
+        }, 500);
+      },
+      true,
+    );
+  });
+  const phone = await SimulatedDevice.signIn();
+  const { projectId } = await phone.createProject(`Tent mended (${run})`, { position: 'a7v6' });
+  const task = `Patch the groundsheet (${run})`;
+  await phone.createTask(projectId, task);
+  await signInByKeyboard(page, `/projects/${projectId}`);
+  await expect(row(page, task)).toBeVisible();
+  await expect(sidebarItem(page, `Tent mended (${run})`)).toBeFocused();
+
+  await press(page, ',', 'Escape', 'Tab', 'ArrowDown');
+  await expect(row(page, task)).toBeFocused();
+  await expect(page.locator('html[data-closed]')).toHaveCount(1);
+  await expect(row(page, task)).toBeFocused();
+});
