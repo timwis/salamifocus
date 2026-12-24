@@ -252,11 +252,15 @@ class Tasks(private val db: PowerSyncDatabase) {
             .map { rows -> rows.single() }
 
     /** How many local transactions are still waiting to upload. */
-    /** Of these voice captures, those whose recordings the server holds and whose tasks have left the Inbox. */
+    /**
+     * Of these voice captures, those whose recordings the server holds and whose tasks have left the Inbox. One completed
+     * in the last few minutes is not among them, since undoing that brings it back.
+     */
     fun processedRecordings(captureIds: List<String>): Flow<List<String>> =
         db.watch(
             "SELECT c.id FROM captures c JOIN recordings r ON r.id = c.id LEFT JOIN tasks t ON t.id = c.task_id " +
-                "WHERE c.id IN (SELECT value FROM json_each(?)) AND (t.id IS NULL OR NOT ($IN_INBOX))",
+                "WHERE c.id IN (SELECT value FROM json_each(?)) AND (t.id IS NULL OR NOT ($IN_INBOX)) " +
+                "AND (t.completed_at IS NULL OR julianday(t.completed_at) < julianday('now', '-5 minutes'))",
             listOf(JsonArray(captureIds.map(::JsonPrimitive)).toString()),
         ) { it.getString("id") }
 

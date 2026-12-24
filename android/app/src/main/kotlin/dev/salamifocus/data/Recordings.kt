@@ -101,7 +101,8 @@ class Recordings(context: Context, private val tasks: Tasks) {
 
     /**
      * Deletes each recording once the server holds it and its task has left the Inbox, as it has been dealt with and
-     * nothing on the phone plays it after that. Runs until cancelled.
+     * nothing on the phone plays it after that. One whose task was only just completed goes the next time the data
+     * changes or the app starts. Runs until cancelled.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun discardProcessed() {

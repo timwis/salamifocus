@@ -265,6 +265,35 @@ class CaptureToInboxTest : SignedInTest() {
     }
 
     @Test
+    fun undoingTheCompletionOfAVoiceCaptureBringsItBackWithItsRecording() {
+        scenario?.close()
+        val captureId = recordVoiceCapture()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("All changes uploaded", substring = true)
+        val web = SimulatedWebClient.signIn(directServerUrl, password)
+        val title = "Ring the piano tuner $run"
+        val calls = web.createTag("Calls $run")
+        web.change("rename_task", "tasks", taskIdOf(captureId), "title" to title)
+        // Still in the Inbox, as it has no project.
+        assertEquals("applied", web.write("tag_task", "PUT", "task_tags", UUID.randomUUID().toString(), mapOf("task_id" to taskIdOf(captureId), "tag_id" to calls)))
+        waitForTask(title, waitingToUpload = false)
+
+        compose.onNodeWithTag("go-tags").performClick()
+        waitFor("The tag never appeared") { compose.scrollToRow("tags", hasText("Calls $run")) }
+        compose.onNode(hasText("Calls $run") and hasAnyAncestor(hasTestTag("tags"))).performClick()
+        waitFor("The task never appeared") { compose.scrollToRow("tasks", hasText(title)) }
+        compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag("tasks"))).performClick()
+        waitForText("Undo")
+        // Long enough for its recording to have been discarded.
+        Thread.sleep(1_500)
+        compose.onNodeWithText("Undo").performClick()
+
+        compose.onNodeWithTag("go-inbox").performClick()
+        waitForTask(title)
+        compose.onNode(hasTestTag("play") and hasAnyAncestor(hasText(title))).assertExists()
+    }
+
+    @Test
     fun capturesDroppedOrDeletedOnTheWebLeaveTheInbox() {
         val (dropped, deleted, shelved) = listOf("learn the oboe $run", "buy a second oboe $run", "find an oboe teacher $run")
         listOf(dropped, deleted, shelved).forEach { capture(it); waitForTask(it, waitingToUpload = false) }
