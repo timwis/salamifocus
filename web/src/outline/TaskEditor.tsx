@@ -45,7 +45,19 @@ const savedOnClose = new Set<Field>(['project', 'tags']);
  * edited. Leaving the editor (Enter in the title or an empty project or tags
  * field, Cmd/Ctrl+Enter in the note, or focus moving elsewhere) closes it.
  */
-export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: EditableTask; tags: Tags; startIn?: Field; onClose: () => void }) {
+export function TaskEditor({
+  task,
+  tags,
+  startIn = 'title',
+  onClose,
+  onHistory,
+}: {
+  task: EditableTask;
+  tags: Tags;
+  startIn?: Field;
+  onClose: () => void;
+  onHistory: () => void;
+}) {
   const [title, setTitle] = useState(task.title);
   const [note, setNote] = useState(task.note ?? '');
   const [projectId, setProjectId] = useState(task.projectId);
@@ -298,11 +310,26 @@ export function TaskEditor({ task, tags, startIn = 'title', onClose }: { task: E
         </p>
       )}
       {spoken && <CapturedByVoice recording={spoken} title={title} />}
+      {/* The mouse equivalent of H on the row, which types an H here. */}
+      <button
+        type="button"
+        className="history-button"
+        tabIndex={-1}
+        title="History (H on the row)"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          close();
+          onHistory();
+        }}
+      >
+        History
+      </button>
     </div>
   );
 }
 
-function CapturedByVoice({ recording, title }: { recording: VoiceRecording; title: string }) {
+/** A voice capture's recording, and what was said unless `title` already says it. */
+export function CapturedByVoice({ recording, title = '' }: { recording: VoiceRecording; title?: string }) {
   const { url, failed } = useRecordingUrl(recording.arrived ? recording.captureId : null);
   if (!recording.arrived) return <p className="captured-as">Captured by voice. The recording has not been uploaded from the phone yet.</p>;
   return (

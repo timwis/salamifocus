@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { isUuid } from '../application/arguments.ts';
 import type { Application } from '../application/index.ts';
 import type { Actor } from '../application/types.ts';
 import { verifyPassword } from '../auth/password.ts';
@@ -92,6 +93,13 @@ export function createHttpApp(options: HttpOptions) {
       );
     }
     return c.json({ results });
+  });
+
+  // Empty for an item the server has not received yet.
+  http.get('/api/history/:id', requireSession, async (c) => {
+    const id = c.req.param('id');
+    if (!isUuid(id)) return c.json({ error: 'Not found.' }, 404);
+    return c.json({ entries: await application.history(id) });
   });
 
   addRecordingRoutes(http, { application, store: options.recordings, owner, requireSession, received: options.recordingReceived });

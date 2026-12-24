@@ -17,6 +17,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
+import { useShowHistory } from '../history/HistoryDialog.tsx';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
 import { directionOf, useMoves, type Direction } from '../moves.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
@@ -187,6 +188,8 @@ export function Outline({
   const editedTaskId = editing?.mode === 'task' ? editing.taskId : null;
   useEffect(() => onEditing?.(editedTaskId), [onEditing, editedTaskId]);
   const roving = useRovingFocus<HTMLDivElement>(asking ? PROMPT : editing?.mode === 'draft' ? 'draft' : (current.key ?? EMPTY));
+
+  const showHistory = useShowHistory();
 
   /** Runs an action on a row, asking what it needs to first. */
   async function act(rowKey: string, action: Promise<Question | null>) {
@@ -380,6 +383,9 @@ export function Outline({
       case 'f':
         if (focused?.kind !== 'task') return;
         return handled(), void toggleFlag(focused.task);
+      case 'h':
+        if (focused?.kind !== 'task') return;
+        return handled(), showHistory(focused.task.id);
       case 'l': {
         const recording = focused?.kind === 'task' ? recordings.get(focused.task.id) : undefined;
         if (!recording?.arrived) return;
@@ -478,7 +484,7 @@ export function Outline({
                   {...toggleOnClick(key, () => void toggleCompletion(key, task))}
                 />
                 {editing?.mode === 'task' && editing.rowKey === key ? (
-                  <TaskEditor task={{ ...task, tagIds }} tags={tags} startIn={editing.startIn} onClose={() => setEditing(null)} />
+                  <TaskEditor task={{ ...task, tagIds }} tags={tags} startIn={editing.startIn} onClose={() => setEditing(null)} onHistory={() => showHistory(task.id)} />
                 ) : (
                   <>
                     <div className="task-body">

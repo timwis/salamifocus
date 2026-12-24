@@ -14,3 +14,4 @@ export * from './actionable.ts';
 export * from './agendas.ts';
 export * from './forecast.ts';
 export * from './recurrence.ts';
+export * from './history.ts';

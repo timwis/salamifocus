@@ -840,6 +840,101 @@ dialog.settings .hint {
   color: var(--muted);
 }
 
+/* An item's original capture and changes, over whatever perspective is open */
+dialog.history {
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 4rem);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+dialog.history[open] {
+  display: flex;
+  flex-direction: column;
+}
+.history-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.history-top h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.history-body {
+  overflow: auto;
+  padding: 0 1rem 0.75rem;
+  outline: none;
+}
+.history-body h3 {
+  margin: 0.9rem 0 0.35rem;
+  font-size: 0.85rem;
+}
+.history-body .hint {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.history-body blockquote {
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--line);
+  background: var(--sidebar);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.history-body ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.history-body li {
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--line);
+}
+.history-body li p,
+.history-body dl,
+.history-body dd {
+  margin: 0;
+}
+.history-body dl > div {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+  font-size: 0.9rem;
+}
+.history-body dt {
+  flex: none;
+  color: var(--muted);
+}
+.history-body dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.history-body del,
+.history-body ins {
+  text-decoration: none;
+}
+.history-body del {
+  color: var(--muted);
+}
+.history-button {
+  justify-self: start;
+  margin: 0.1rem 0.4rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
 /* A voice capture's recording, on its row and where it was captured */
 .recording {
   font: inherit;

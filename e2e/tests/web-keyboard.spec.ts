@@ -457,7 +457,8 @@ test('moving on straight after closing a dialog is not undone when the browser r
         late.add(again);
         setTimeout(() => {
           event.target?.dispatchEvent(again);
-          document.documentElement.dataset.closed = 'true';
+          const { dataset } = document.documentElement;
+          dataset.closed = String(Number(dataset.closed ?? 0) + 1);
         }, 500);
       },
       true,
@@ -473,6 +474,11 @@ test('moving on straight after closing a dialog is not undone when the browser r
 
   await press(page, ',', 'Escape', 'Tab', 'ArrowDown');
   await expect(row(page, task)).toBeFocused();
-  await expect(page.locator('html[data-closed]')).toHaveCount(1);
+  await expect(page.locator('html[data-closed="1"]')).toHaveCount(1);
   await expect(row(page, task)).toBeFocused();
+
+  await press(page, 'h', 'Escape', 'Shift+Tab');
+  await expect(sidebarItem(page, `Tent mended (${run})`)).toBeFocused();
+  await expect(page.locator('html[data-closed="2"]')).toHaveCount(1);
+  await expect(sidebarItem(page, `Tent mended (${run})`)).toBeFocused();
 });

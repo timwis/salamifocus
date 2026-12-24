@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { CaptureBox } from './Capture.tsx';
 import { isTyping, useRovingFocus } from './focus.ts';
+import { HistoryDialog, ShowHistoryProvider } from './history/HistoryDialog.tsx';
 import { Inbox } from './Inbox.tsx';
 import { ActionablePerspective } from './actionable/ActionablePerspective.tsx';
 import { AgendasPerspective } from './agendas/AgendasPerspective.tsx';
@@ -18,6 +19,7 @@ import { TagsPerspective } from './tags/TagsPerspective.tsx';
 import { SyncState } from './SyncState.tsx';
 
 type Region = 'perspectives' | 'sidebar' | 'outline';
+type Dialog = 'settings' | 'shortcuts' | { historyOf: string };
 
 const regionElement = (region: Region) => document.querySelector<HTMLElement>(`[data-region="${region}"]`);
 
@@ -68,7 +70,7 @@ function switchTo(perspective: Perspective) {
 export function Shell() {
   const place = usePlace();
   const [capturing, setCapturing] = useState(false);
-  const [dialog, setDialog] = useState<'settings' | 'shortcuts' | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   // The region focus was last in when something opened over the perspective, to go back to once it closes.
   const returnTo = useRef<Region | null>(null);
 
@@ -100,7 +102,7 @@ export function Shell() {
     if (!focusMoved) returnFocus();
   }
 
-  function openDialog(which: 'settings' | 'shortcuts') {
+  function openDialog(which: Dialog) {
     rememberRegion();
     setDialog(which);
   }
@@ -177,27 +179,30 @@ export function Shell() {
       </header>
       <OrganisationProvider>
         <TagsProvider>
-          <div className="regions" data-perspective={place.perspective}>
-            <PerspectiveNav current={place.perspective} onBrowse={goToPerspective} onOpen={switchTo} />
-            {place.perspective === 'projects' ? (
-              <ProjectsPerspective place={place} />
-            ) : place.perspective === 'tags' ? (
-              <TagsPerspective place={place} />
-            ) : place.perspective === 'flagged' ? (
-              <FlaggedPerspective place={place} />
-            ) : place.perspective === 'forecast' ? (
-              <ForecastPerspective />
-            ) : place.perspective === 'personal' || place.perspective === 'work' ? (
-              <ActionablePerspective key={place.perspective} scope={place.perspective} place={place} />
-            ) : place.perspective === 'agendas' ? (
-              <AgendasPerspective place={place} />
-            ) : (
-              <Inbox place={place} />
-            )}
-          </div>
+          <ShowHistoryProvider value={(itemId) => openDialog({ historyOf: itemId })}>
+            <div className="regions" data-perspective={place.perspective}>
+              <PerspectiveNav current={place.perspective} onBrowse={goToPerspective} onOpen={switchTo} />
+              {place.perspective === 'projects' ? (
+                <ProjectsPerspective place={place} />
+              ) : place.perspective === 'tags' ? (
+                <TagsPerspective place={place} />
+              ) : place.perspective === 'flagged' ? (
+                <FlaggedPerspective place={place} />
+              ) : place.perspective === 'forecast' ? (
+                <ForecastPerspective />
+              ) : place.perspective === 'personal' || place.perspective === 'work' ? (
+                <ActionablePerspective key={place.perspective} scope={place.perspective} place={place} />
+              ) : place.perspective === 'agendas' ? (
+                <AgendasPerspective place={place} />
+              ) : (
+                <Inbox place={place} />
+              )}
+            </div>
+          </ShowHistoryProvider>
           {capturing && <CaptureBox onClose={endCapture} />}
           {dialog === 'settings' && <SettingsDialog onClose={closeDialog} />}
           {dialog === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
+          {dialog !== null && typeof dialog === 'object' && <HistoryDialog itemId={dialog.historyOf} onClose={closeDialog} />}
         </TagsProvider>
       </OrganisationProvider>
     </div>

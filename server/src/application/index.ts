@@ -106,6 +106,10 @@ const recordingColumns = (sql: Sql) => sql`
   r.size AS recording_size, r.sha256 AS recording_sha256, r.received_at AS recording_received_at,
   tr.text AS transcript_text, tr.transcribed_at, tr.failure AS transcription_failure, tr.failed_at AS transcription_failed_at`;
 
+/** The ids of other items in a change's values. */
+const references = (values: Record<string, unknown> | null) =>
+  Object.entries(values ?? {}).flatMap(([column, value]) => (column.endsWith('_id') && typeof value === 'string' ? [value] : []));
+
 /**
  * The application's public operations and queries. Every adapter (the sync
  * upload endpoint now, the agent API later) goes through these, and the test
@@ -618,12 +622,28 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           performedAt: row.performed_at,
           recordedAt: row.recorded_at,
           changes: [],
+          names: {},
         };
         entries.set(row.op_id, entry);
       }
       entry.changes.push({ entity: row.entity, entityId: row.entity_id, kind: row.kind, before: row.before, after: row.after });
     }
+    const names = await namesOf(rows.flatMap((row) => [...references(row.before), ...references(row.after)]));
+    for (const entry of entries.values()) {
+      const referred = entry.changes.flatMap((change) => [...references(change.before), ...references(change.after)]);
+      entry.names = Object.fromEntries(referred.flatMap((ref) => (names.has(ref) ? [[ref, names.get(ref)!]] : [])));
+    }
     return [...entries.values()];
+  }
+
+  /** What projects, folders, tags and tasks are called now, deleted ones included, by id. */
+  async function namesOf(ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const among = sql`WHERE id IN ${sql([...new Set(ids)])}`;
+    const rows = await sql<{ id: string; name: string }[]>`
+      SELECT id, name FROM projects ${among} UNION ALL SELECT id, name FROM folders ${among}
+      UNION ALL SELECT id, name FROM tags ${among} UNION ALL SELECT id, title FROM tasks ${among}`;
+    return new Map(rows.map((row) => [row.id, row.name]));
   }
 
   async function operation(opId: string): Promise<OperationRecord | null> {

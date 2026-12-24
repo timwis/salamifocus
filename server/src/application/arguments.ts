@@ -2,6 +2,8 @@ import { Rejection } from './rejection.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export const isUuid = (value: unknown): value is string => typeof value === 'string' && uuidPattern.test(value);
+
 export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Rejection('invalid_arguments', 'Expected an object of arguments.');
@@ -11,7 +13,7 @@ export function record(value: unknown): Record<string, unknown> {
 
 export function uuid(args: Record<string, unknown>, key: string): string {
   const value = args[key];
-  if (typeof value !== 'string' || !uuidPattern.test(value)) {
+  if (!isUuid(value)) {
     throw new Rejection('invalid_arguments', `${key} must be a UUID.`);
   }
   return value.toLowerCase();

@@ -1,9 +1,6 @@
-import type { ActionableSidebar, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
+import type { ActionableSidebar, Actor, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
 
-export interface Actor {
-  type: 'user';
-  id: string;
-}
+export type { Actor, ChangeView, HistoryEntry } from '@salamifocus/domain';
 
 export interface OperationRequest {
   opId: string;
@@ -170,26 +167,6 @@ export interface ProjectOutline {
   project: { id: string; name: string; kind: string; status: ProjectStatus; deferUntil: string | null; dueAt: string | null };
   /** In outline order, each followed by its children. `parentId` is the task it is shown beneath (null at the top level). */
   tasks: { id: string; title: string; note: string; parentId: string | null; depth: number; completedAt: string | null; droppedAt: string | null; deferUntil: string | null; dueAt: string | null; dueBy: string | null; flagged: boolean; unavailable: Unavailable[] }[];
-}
-
-export interface ChangeView {
-  entity: string;
-  entityId: string;
-  kind: 'create' | 'update' | 'delete';
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
-}
-
-export interface HistoryEntry {
-  opId: string;
-  operation: string;
-  actor: Actor;
-  source: string | null;
-  /** When it was performed, or when the server received it if the client did not say. */
-  performedAt: string;
-  /** When the server received and applied it. */
-  recordedAt: string;
-  changes: ChangeView[];
 }
 
 export interface OperationRecord {

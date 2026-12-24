@@ -34,6 +34,7 @@ const groups: { title: string; shortcuts: [keys: string[], does: string][] }[] =
       [[`${alt}+↑`, `${alt}+↓`], 'Move up or down, in Projects'],
       [[']', '['], 'Indent or outdent, in Projects'],
       [['L'], 'Play or stop a voice capture’s recording'],
+      [['H'], 'History: the original capture and every change'],
       [['Enter', 'Space', 'D', 'Delete'], 'On a project’s heading: edit its dates, complete, drop or delete it'],
     ],
   },

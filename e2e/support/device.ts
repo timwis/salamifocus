@@ -69,9 +69,10 @@ export class SimulatedDevice {
     if (!finished.ok) throw new Error(`Finishing the recording failed: ${finished.status} ${await finished.text()}`);
   }
 
-  async rename(taskId: string, title: string): Promise<void> {
+  /** Renames a task, perhaps while offline: `at` is when, if not now. */
+  async rename(taskId: string, title: string, at = new Date()): Promise<void> {
     await this.upload([
-      { op: 'PATCH', table: 'tasks', id: taskId, data: { title }, metadata: operationMetadata(OperationName.renameTask) },
+      { op: 'PATCH', table: 'tasks', id: taskId, data: { title }, metadata: operationMetadata(OperationName.renameTask, crypto.randomUUID(), at) },
     ]);
   }
 
