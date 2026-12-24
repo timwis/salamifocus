@@ -1,3 +1,4 @@
+import { ConflictKind, editsOf, type ConflictDetails, type ConflictEdit } from '@salamifocus/domain';
 import type { TransactionSql } from '../db.ts';
 import { Rejection } from './rejection.ts';
 
@@ -12,6 +13,7 @@ export const tables = {
   tag: 'tags',
   task_tag: 'task_tags',
   setting: 'settings',
+  conflict: 'conflicts',
 } as const;
 
 export type Entity = keyof typeof tables;
@@ -26,6 +28,15 @@ interface PendingChange {
   after: Row | null;
 }
 
+/** The operation being applied, as far as it matters to what it may overwrite. */
+export interface Performed {
+  /** What is being done, where and when. */
+  edit: ConflictEdit;
+  sessionId: string | null;
+  /** See `OperationRequest`. */
+  seen: Readonly<Record<string, Row>>;
+}
+
 /**
  * The only way operations change state. Each create, update or delete is written
  * and its before and after values are collected, so no mutation can happen
@@ -33,12 +44,14 @@ interface PendingChange {
  */
 export class Mutations {
   readonly now: string;
+  readonly performed: Performed;
   readonly #tx: TransactionSql;
   readonly #changes: PendingChange[] = [];
 
-  constructor(tx: TransactionSql, now: string) {
+  constructor(tx: TransactionSql, now: string, performed: Performed) {
     this.#tx = tx;
     this.now = now;
+    this.performed = performed;
   }
 
   get changes(): readonly PendingChange[] {
@@ -84,6 +97,63 @@ export class Mutations {
     const row = { id, ...values };
     await this.#tx`INSERT INTO ${this.#tx(tables[entity])} ${this.#tx(row)}`;
     this.#changes.push({ entity, entityId: id, kind: 'create', before: null, after: values });
+  }
+
+  /**
+   * Changes what the user asked to change, as opposed to what follows from it, which is `update`. Overwriting an edit
+   * the device had not seen raises a conflict, so that edit can be put back.
+   */
+  async edit(entity: Entity, id: string, patch: Row): Promise<void> {
+    const current = await this.read(entity, id);
+    if (!current) throw new Rejection('not_found', `That ${entity} no longer exists.`);
+    await this.update(entity, id, patch);
+
+    const unseen = await this.#unseenEdits(entity, current, Object.keys(patch));
+    const overwritten = Object.keys(unseen.values).filter((column) => current[column] !== (patch[column] ?? null));
+    if (overwritten.length === 0) return;
+    const only = (row: Row) => Object.fromEntries(overwritten.map((column) => [column, row[column] ?? null]));
+    await this.raise(ConflictKind.overwritten, entity, id, {
+      edit: this.performed.edit,
+      other: unseen.latest,
+      changes: [{ entity, entityId: id, kind: 'update', before: only(current), after: only(patch) }],
+    });
+  }
+
+  /** Records that an edit met something done on another device, for the user to deal with. */
+  async raise(kind: ConflictKind, entity: Entity, entityId: string, details: ConflictDetails): Promise<void> {
+    await this.create('conflict', crypto.randomUUID(), { kind, entity, entity_id: entityId, details: details as never, raised_at: this.now });
+  }
+
+  /** Which of a row's values, among some columns, were set by an edit the device had not seen, and the latest such edit. */
+  async #unseenEdits(entity: Entity, current: Row, columns: readonly string[]): Promise<{ values: Row; latest: ConflictEdit | null }> {
+    const seen = this.performed.seen[current.id as string] ?? {};
+    const values: Row = {};
+    let latest: ConflictEdit | null = null;
+    for (const column of columns) {
+      if (!(column in seen) || seen[column] === current[column]) continue;
+      const edit = await this.#unseenEdit(entity, current.id as string, column, seen[column] ?? null);
+      if (!edit) continue;
+      values[column] = current[column] ?? null;
+      if (!latest || edit.performedAt > latest.performedAt) latest = edit;
+    }
+    return { values, latest };
+  }
+
+  /** The edit that set a column's current value, if it was made on another device after that had the value `seen`. */
+  async #unseenEdit(entity: Entity, id: string, column: string, seen: Row[string]): Promise<ConflictEdit | null> {
+    const history = await this.#tx<{ kind: string; before: Row[string]; after: Row[string]; name: string; source: string | null; session_id: string | null; recorded_at: string; performed_at: string }[]>`
+      SELECT ch.kind, ch.before -> ${column} AS before, ch.after -> ${column} AS after,
+             o.name, o.source, o.session_id, o.recorded_at, COALESCE(o.performed_at, o.recorded_at) AS performed_at
+      FROM changes ch JOIN operations o ON o.id = ch.operation_id
+      WHERE ch.entity = ${entity} AND ch.entity_id = ${id} AND ch.after ? ${column} ORDER BY ch.id`;
+    const last = history.at(-1);
+    if (!last || !editsOf[column]?.includes(last.name)) return null;
+    if (last.session_id !== null && last.session_id === this.performed.sessionId) return null;
+    // A value the server never held was the device's own, from an earlier edit that was refused or came out
+    // differently. It may still have seen what is there now, unless that arrived after it made this edit.
+    const held = history.some((change, i) => (change.kind === 'update' && change.before === seen) || (i < history.length - 1 && change.after === seen));
+    if (!held && Date.parse(last.recorded_at) <= Date.parse(this.performed.edit.performedAt)) return null;
+    return { operation: last.name, source: last.source, performedAt: last.performed_at };
   }
 
   async update(entity: Entity, id: string, patch: Row): Promise<void> {

@@ -9,7 +9,8 @@ if (!chosen) {
 
 /**
  * `web` is where the browser loads the web client: the network switch in
- * front of the dev server on `webDev`. `androidSwitch` is the network switch
+ * front of the dev server on `webDev`. `otherWeb` is a second one, for a second
+ * desktop that goes offline separately. `androidSwitch` is the network switch
  * between the Android emulator and the server.
  */
 export const ports: Ports = JSON.parse(chosen);

@@ -35,7 +35,7 @@ export async function moveWithChildren(mutations: Mutations, task: Row, projectI
       if (parent !== null) children.set(parent, [...(children.get(parent) ?? []), t.id as string]);
     }
   }
-  await mutations.update('task', task.id as string, { project_id: projectId, parent_id: null, position });
+  await mutations.edit('task', task.id as string, { project_id: projectId, parent_id: null, position });
   const moved = new Set([task.id as string]);
   const queue = [...(children.get(task.id as string) ?? [])];
   for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
@@ -89,6 +89,6 @@ export const nestTask: OperationDefinition<NestTaskArgs> = {
       }
       patch.parent_id = parentId;
     }
-    await mutations.update('task', taskId, patch);
+    await mutations.edit('task', taskId, patch);
   },
 };

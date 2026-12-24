@@ -1,6 +1,6 @@
 # salamifocus
 
-A personal GTD application: a native Android client for capture and for lists of tasks by context, a desktop web client for processing, local-first storage on both, and a Postgres server they sync through. See [ADR 0001](docs/adr/0001-sync-stack.md) for the stack, [ADR 0003](docs/adr/0003-operations-and-history.md) for how changes are written, and [ADR 0004](docs/adr/0004-hosting-and-deployment.md) for hosting and backups.
+A personal GTD application: a native Android client for capture and for lists of tasks by context, a desktop web client for processing, local-first storage on both, and a Postgres server they sync through. See [ADR 0001](docs/adr/0001-sync-stack.md) for the stack, [ADR 0003](docs/adr/0003-operations-and-history.md) for how changes are written, [ADR 0008](docs/adr/0008-cross-device-conflicts.md) for what happens when devices disagree, and [ADR 0004](docs/adr/0004-hosting-and-deployment.md) for hosting and backups.
 
 ## Layout
 

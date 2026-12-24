@@ -14,6 +14,8 @@ const names = [
   'web',
   'webDev',
   'webSwitchControl',
+  'otherWeb',
+  'otherWebSwitchControl',
   'androidSwitch',
   'androidSwitchControl',
   'transcription',

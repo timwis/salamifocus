@@ -25,7 +25,7 @@ The go criteria were met, so the alternatives in the spec's research references 
 
    Business rejections are recorded and acknowledged with 200, not refused with an error status. An error status would leave the transaction at the head of the client's strictly ordered queue and block it forever. Normal sync then reverts the rejected optimistic write, and the client can see the rejection record.
 
-3. **Conflict policy.** PowerSync does not resolve conflicts; it delivers the evidence to the write path. The spike used "last write to reach the server wins, and the overwritten value is kept in a synced conflicts table". Ticket 34 can keep or change that policy without changing the stack, because all the inputs it needs (base value, both operation ids, actor) reach the server.
+3. **Conflict policy.** PowerSync does not resolve conflicts; it delivers the evidence to the write path. The spike used "last write to reach the server wins, and the overwritten value is kept in a synced conflicts table". Ticket 34 kept it (ADR 0008). It could change without changing the stack, because all the inputs it needs (base value, both operation ids, actor) reach the server.
 
 4. **Attachments.** The application owns the transfer on Android. The prototype's resumable protocol works: query the server's offset, append chunks, verify the SHA-256 on completion. Ticket 21 should run it from a WorkManager worker so uploads continue in the background. The built-in `AttachmentQueue` may still be used as a helper, but no requirement depends on it.
    - The helpers are alpha. The Kotlin README says "Do not rely on this package for production use".

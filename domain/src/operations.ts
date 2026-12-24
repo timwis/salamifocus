@@ -46,6 +46,7 @@ export const OperationName = {
   untagTask: 'untag_task',
   designateFolder: 'designate_folder',
   designatePeopleTag: 'designate_people_tag',
+  resolveConflict: 'resolve_conflict',
 } as const;
 
 export type OperationName = (typeof OperationName)[keyof typeof OperationName];

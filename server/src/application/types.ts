@@ -1,6 +1,8 @@
 import type { ActionableSidebar, Actor, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
 
-export type { Actor, ChangeView, HistoryEntry } from '@salamifocus/domain';
+import type { Row } from './mutations.ts';
+
+export type { Actor, ChangeView, Conflict, HistoryEntry } from '@salamifocus/domain';
 
 export interface OperationRequest {
   opId: string;
@@ -12,6 +14,11 @@ export interface OperationRequest {
   source?: string | null;
   /** When it was performed, on the client's clock. An edit made offline is only received later. */
   performedAt?: string | null;
+  /**
+   * What the device's copy held for each item it changed, by id, before it did. Overwriting an edit made elsewhere
+   * that this shows it had not seen raises a conflict. Left out, nothing is checked.
+   */
+  seen?: Readonly<Record<string, Row>>;
   /** The raw submission to keep alongside the outcome. Defaults to `args`. */
   submitted?: unknown;
   /** Set by an adapter that already knows the submission cannot be applied. */

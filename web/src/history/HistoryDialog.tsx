@@ -1,5 +1,5 @@
 import { useQuery, useStatus } from '@powersync/react';
-import { describeActor, describeChanges, describeMoment, summariseEntry, type HistoryEntry } from '@salamifocus/domain';
+import { describeActor, describeChanges, describeMoment, summariseEntry, type HistoryDetail, type HistoryEntry } from '@salamifocus/domain';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useModal } from '../modal.ts';
 import { CapturedByVoice } from '../outline/TaskEditor.tsx';
@@ -125,22 +125,29 @@ function Entry({ itemId, entry }: { itemId: string; entry: HistoryEntry }) {
           {late && ` · reached the server ${describeMoment(entry.recordedAt, now)}`}
         </span>
       </p>
-      <dl>
-        {describeChanges(entry, now).map(({ label, before, after }, index) => (
-          <div key={index}>
-            <dt>{label}</dt>
-            <dd>
-              {before !== undefined && (
-                <>
-                  <del>{before}</del>
-                  {' → '}
-                </>
-              )}
-              <ins>{after}</ins>
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <Details details={describeChanges(entry, now)} />
     </li>
+  );
+}
+
+/** What each value was and became. */
+export function Details({ details }: { details: HistoryDetail[] }) {
+  return (
+    <dl>
+      {details.map(({ label, before, after }, index) => (
+        <div key={index}>
+          <dt>{label}</dt>
+          <dd>
+            {before !== undefined && (
+              <>
+                <del>{before}</del>
+                {' → '}
+              </>
+            )}
+            <ins>{after}</ins>
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

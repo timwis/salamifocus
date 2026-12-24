@@ -75,7 +75,7 @@ export const renameFolder: OperationDefinition<RenameArgs> = {
     return { id: args.uuid(a, 'folderId'), name: args.text(a, 'name') };
   },
   async apply(mutations, { id, name }) {
-    await mutations.update('folder', id, { name: checkName(name) });
+    await mutations.edit('folder', id, { name: checkName(name) });
   },
 };
 
@@ -113,7 +113,7 @@ export const moveFolder: OperationDefinition<MoveFolderArgs> = {
       }
       patch.parent_id = parentId;
     }
-    await mutations.update('folder', folderId, patch);
+    await mutations.edit('folder', folderId, patch);
   },
 };
 
@@ -185,7 +185,7 @@ export const renameProject: OperationDefinition<RenameArgs> = {
     return { id: args.uuid(a, 'projectId'), name: args.text(a, 'name') };
   },
   async apply(mutations, { id, name }) {
-    await mutations.update('project', id, { name: checkName(name) });
+    await mutations.edit('project', id, { name: checkName(name) });
   },
 };
 
@@ -216,7 +216,7 @@ export const moveProject: OperationDefinition<MoveProjectArgs> = {
       await checkFolderExists(mutations, folderId);
       patch.folder_id = folderId;
     }
-    await mutations.update('project', projectId, patch);
+    await mutations.edit('project', projectId, patch);
   },
 };
 
@@ -234,7 +234,7 @@ export const deferProject: OperationDefinition<DeferProjectArgs> = {
     return { projectId: args.uuid(a, 'projectId'), deferUntil: args.nullableTime(a, 'deferUntil') };
   },
   async apply(mutations, { projectId, deferUntil }) {
-    await mutations.update('project', projectId, { defer_until: deferUntil });
+    await mutations.edit('project', projectId, { defer_until: deferUntil });
   },
 };
 
@@ -251,7 +251,7 @@ export const setProjectDue: OperationDefinition<SetProjectDueArgs> = {
     return { projectId: args.uuid(a, 'projectId'), dueAt: args.nullableTime(a, 'dueAt') };
   },
   async apply(mutations, { projectId, dueAt }) {
-    await mutations.update('project', projectId, { due_at: dueAt });
+    await mutations.edit('project', projectId, { due_at: dueAt });
   },
 };
 
@@ -266,7 +266,7 @@ export const pauseProject: OperationDefinition<ProjectArgs> = {
     return { projectId: args.uuid(args.record(input), 'projectId') };
   },
   async apply(mutations, { projectId }) {
-    await mutations.update('project', projectId, { status: ProjectStatus.paused });
+    await mutations.edit('project', projectId, { status: ProjectStatus.paused });
   },
 };
 
@@ -277,7 +277,7 @@ export const resumeProject: OperationDefinition<ProjectArgs> = {
     return { projectId: args.uuid(args.record(input), 'projectId') };
   },
   async apply(mutations, { projectId }) {
-    await mutations.update('project', projectId, { status: ProjectStatus.active });
+    await mutations.edit('project', projectId, { status: ProjectStatus.active });
   },
 };
 

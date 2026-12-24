@@ -247,7 +247,7 @@ export function moveTask(taskId: string, projectId: string | null) {
   return db.writeTransaction((tx) => moveTaskIn(tx, taskId, projectId, operationMetadata(OperationName.moveTask)));
 }
 
-async function moveTaskIn(tx: Transaction, taskId: string, projectId: string | null, metadata: string) {
+export async function moveTaskIn(tx: Transaction, taskId: string, projectId: string | null, metadata: string) {
   let position: string | null = null;
   if (projectId !== null) {
     const { last } = await tx.get<{ last: string | null }>('SELECT max(position) AS last FROM tasks WHERE project_id = ? AND id != ?', [projectId, taskId]);

@@ -41,12 +41,12 @@ export const setTaskRepeat: OperationDefinition<SetTaskRepeatArgs> = {
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     const next = mode === undefined ? (task.repeat_mode as RepeatMode | null) : mode;
     if (next === null) {
-      await mutations.update('task', taskId, { repeat_mode: null, repeat_time_zone: null, repeat_day: null });
+      await mutations.edit('task', taskId, { repeat_mode: null, repeat_time_zone: null, repeat_day: null });
       return;
     }
     const zone = timeZone === undefined ? (task.repeat_time_zone as string | null) : timeZone;
     if (!zone || !isTimeZone(zone)) throw new Rejection('invalid_time_zone', 'A repeating task needs the time zone its dates are counted in.');
-    await mutations.update('task', taskId, { repeat_mode: next, repeat_time_zone: zone });
+    await mutations.edit('task', taskId, { repeat_mode: next, repeat_time_zone: zone });
   },
 };
 

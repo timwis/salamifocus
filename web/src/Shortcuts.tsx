@@ -17,6 +17,7 @@ const groups: { title: string; shortcuts: [keys: string[], does: string][] }[] =
       [['Enter'], 'In the navigation: go into the perspective'],
       [['C'], 'Capture to the Inbox'],
       [['V', 'Shift+V'], 'Show Available, Remaining or Everything'],
+      [['!'], 'Conflicts: changes that met one made on another device'],
       [[','], 'Settings'],
       [['?'], 'These shortcuts'],
     ],

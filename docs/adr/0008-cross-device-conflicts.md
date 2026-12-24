@@ -1,0 +1,25 @@
+---
+status: proposed
+date: 2026-12-24
+status_note: "Proposed (ticket 34)"
+---
+
+# What happens when devices that have been apart disagree
+
+Devices work offline, so two of them can change the same thing without either having seen the other's change. Every device ends up showing the same data whatever we do. What needs deciding is what that data is, and what the user is told.
+
+**Decision.** Changes to different fields both stand. Where two changes cannot both stand, the server decides which does as it applies them, in the order they reach it, and records a *conflict*: a row in a synced `conflicts` table that says what met what. The desktop lists conflicts until the user has dealt with each one.
+
+1. **Two changes to the same field: the last to reach the server stands.** The conflict holds the value it replaced, so the user can put it back.
+
+## Alternatives considered
+
+- **The change made last stands, going by the devices' clocks.** This is often what the user would choose, but the result then depends on clocks that can be wrong. It is also harder to follow. History is in the order the server applied changes, and a run of offline edits would each lose separately to one made after them. Since whatever loses is listed and can be put back, the simpler rule costs a key press at worst.
+- **Hold the later change back until the user chooses.** Nothing would be replaced without being asked, but the phone has nowhere to ask, and the device that made the change would see it undone meanwhile.
+
+## Consequences
+
+- To know what a device had not seen, the server compares what the device's copy held with what is there now. The desktop therefore sends the whole row as it was before each change (`trackPrevious: true`), not only the fields it changed. The phone still sends only the changed fields, which is enough for a change to the same field.
+- A value counts as an edit that can be lost only if one of the user's own operations set it (`editsOf` in `domain/src/conflicts.ts`). A transcript that became a title is not one, and neither is an item's place among its siblings.
+- Something that uses the application directly, as the API will, does not say what it had seen, so nothing it overwrites is listed. It can pass `seen` with an operation if it needs that. A device that later overwrites its change does raise a conflict.
+- The phone receives conflicts but does not show them.

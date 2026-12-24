@@ -10,9 +10,10 @@ import {
 } from '@powersync/web';
 import { sessionExpired, sessionToken } from './session.ts';
 
-// Rows carry their operation in _metadata, and updates send the values they
-// replaced, so the server can attribute changes and later detect conflicts.
-const synced = { trackMetadata: true, trackPrevious: { onlyWhenChanged: true }, ignoreEmptyUpdates: true };
+// Rows carry their operation in _metadata, so the server can attribute changes.
+// Updates also send the whole row as it was before them, which tells the server
+// what this device had not seen when it made them (see docs/adr/0008).
+const synced = { trackMetadata: true, trackPrevious: true, ignoreEmptyUpdates: true };
 
 export const schema = new Schema({
   tasks: new Table(
@@ -61,6 +62,8 @@ export const schema = new Schema({
   task_tags: new Table({ task_id: column.text, tag_id: column.text }, { ...synced, indexes: { task: ['task_id'] } }),
   // A single row (settingsId), created by the server.
   settings: new Table({ personal_folder_id: column.text, work_folder_id: column.text, people_tag_id: column.text }, synced),
+  // Raised by the server; `details` is JSON (ConflictDetails).
+  conflicts: new Table({ kind: column.text, entity: column.text, entity_id: column.text, details: column.text, raised_at: column.text, resolved_at: column.text }, synced),
 });
 
 export const db = new PowerSyncDatabase({

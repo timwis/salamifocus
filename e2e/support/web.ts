@@ -1,5 +1,5 @@
-import { expect, type Locator, type Page } from '@playwright/test';
-import { password } from './env.ts';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { password, ports } from './env.ts';
 
 /** A suffix that keeps this run's records apart from earlier runs against the same stack. */
 export const run = Date.now().toString(36);
@@ -9,6 +9,14 @@ export async function signIn(page: Page) {
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+}
+
+/** Signs in on a second desktop, with its own copy of the data and its own connection (`otherNetwork`). */
+export async function openOtherDesktop(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ baseURL: `http://127.0.0.1:${ports.otherWeb}` });
+  const page = await context.newPage();
+  await signIn(page);
+  return page;
 }
 
 /** Opens an address in the signed-in app, and waits until it is ready for keys: focus starts in one of its regions. */

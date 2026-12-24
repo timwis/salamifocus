@@ -1,5 +1,6 @@
 import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleFromTranscript, titleProblem } from '@salamifocus/domain';
 import * as args from './arguments.ts';
+import { resolveConflict } from './conflicts.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
@@ -192,7 +193,7 @@ export const renameTask: OperationDefinition<RenameTaskArgs> = {
   async apply(mutations, { taskId, title }) {
     const problem = titleProblem(title);
     if (problem) throw new Rejection('invalid_title', problem);
-    await mutations.update('task', taskId, { title: normaliseTitle(title) });
+    await mutations.edit('task', taskId, { title: normaliseTitle(title) });
   },
 };
 
@@ -270,7 +271,7 @@ export const editTaskNote: OperationDefinition<EditTaskNoteArgs> = {
     return { taskId: args.uuid(a, 'taskId'), note: args.text(a, 'note') };
   },
   async apply(mutations, { taskId, note }) {
-    await mutations.update('task', taskId, { note: normaliseNote(note) });
+    await mutations.edit('task', taskId, { note: normaliseNote(note) });
   },
 };
 
@@ -427,7 +428,7 @@ export const deferTask: OperationDefinition<DeferTaskArgs> = {
     return { taskId: args.uuid(a, 'taskId'), deferUntil: args.nullableTime(a, 'deferUntil') };
   },
   async apply(mutations, { taskId, deferUntil }) {
-    await mutations.update('task', taskId, { defer_until: deferUntil });
+    await mutations.edit('task', taskId, { defer_until: deferUntil });
   },
 };
 
@@ -445,7 +446,7 @@ export const setTaskDue: OperationDefinition<SetTaskDueArgs> = {
     return { taskId: args.uuid(a, 'taskId'), dueAt: args.nullableTime(a, 'dueAt') };
   },
   async apply(mutations, { taskId, dueAt }) {
-    await mutations.update('task', taskId, { due_at: dueAt });
+    await mutations.edit('task', taskId, { due_at: dueAt });
   },
 };
 
@@ -460,7 +461,7 @@ export const flagTask: OperationDefinition<FlagTaskArgs> = {
     return { taskId: args.uuid(args.record(input), 'taskId') };
   },
   async apply(mutations, { taskId }) {
-    await mutations.update('task', taskId, { flagged: true });
+    await mutations.edit('task', taskId, { flagged: true });
   },
 };
 
@@ -470,7 +471,7 @@ export const unflagTask: OperationDefinition<FlagTaskArgs> = {
     return { taskId: args.uuid(args.record(input), 'taskId') };
   },
   async apply(mutations, { taskId }) {
-    await mutations.update('task', taskId, { flagged: false });
+    await mutations.edit('task', taskId, { flagged: false });
   },
 };
 
@@ -489,7 +490,7 @@ export const reorderTask: OperationDefinition<ReorderTaskArgs> = {
   async apply(mutations, { taskId, position }) {
     const problem = positionProblem(position);
     if (problem) throw new Rejection('invalid_position', problem);
-    await mutations.update('task', taskId, { position });
+    await mutations.edit('task', taskId, { position });
   },
 };
 
@@ -531,7 +532,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, captureVoice, receiveRecording, transcribeRecording, failTranscription, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, receiveRecording, transcribeRecording, failTranscription, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag, resolveConflict] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

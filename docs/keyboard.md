@@ -10,7 +10,7 @@ The web client is meant to be used from the keyboard. This is the reference for 
 - **Moving things is the same everywhere.** Alt+↑ / Alt+↓ move the current item among its siblings, and **]** / **[** move it in or out a level. On macOS, where a browser has no use for them, Alt+→ / Alt+← do the same as ] / [.
 - **Escape** abandons the edit in progress. **Enter** saves it.
 - **Where the keys go.** The region with keyboard focus has an accent line along its top, and its current row is outlined in blue. In other regions the current row and selection stay marked in grey.
-- **Focus is never lost.** It starts in the perspective when the app opens, and stays in the app through Back and Forward. When the current row disappears, the row now in its place becomes current, and an emptied region keeps focus itself. Closing the capture box, Settings, the shortcuts or an item's history goes back to the region they were opened from.
+- **Focus is never lost.** It starts in the perspective when the app opens, and stays in the app through Back and Forward. When the current row disappears, the row now in its place becomes current, and an emptied region keeps focus itself. Closing the capture box, Settings, the shortcuts, the conflicts or an item's history goes back to the region they were opened from.
 - **The mouse keeps the keys working.** Clicking a perspective opens it with focus in its sidebar (or its outline, if it has no sidebar). Clicking empty space in a region puts focus back on that region's current row.
 
 ## Everywhere
@@ -29,7 +29,22 @@ The web client is meant to be used from the keyboard. This is the reference for 
 | V / Shift+V | In Inbox, Projects, Tags, Flagged and Agendas: show the next / previous of **Available**, **Remaining** and **Everything** (see [Visibility](#visibility)) |
 | C | Capture to the Inbox without leaving where you are. Enter saves and clears the box for the next one; Enter on an empty box or Escape closes it. The **+ Capture** button does the same |
 | , | Settings: choose the folder Actionable — Personal and Actionable — Work each show, and the People tag for Agendas. A choice is saved as soon as it is made; Escape or **Done** closes Settings. The **Settings** button does the same |
+| ! | Show the conflicts: changes made on one device that met something done on another (see [Conflicts](#conflicts)). The button in the header, there while any are left, does the same |
 | ? | Show the keyboard shortcuts. ↑ and ↓ scroll them if they do not fit; Escape, ? or **Done** closes them. The **Shortcuts** button does the same |
+
+## Conflicts
+
+Devices that have been apart can change the same thing. Both changes stand where they can, as when one renames a task and the other gives it a due date. Where they cannot, nothing is lost silently: the header says how many conflicts there are, and **!** lists them, oldest first, each with what was done on each device and when. They are kept on this device too, so they can be dealt with offline.
+
+- **Two changes to the same thing.** The one that reached the server last stands on every device. **Restore what was replaced** puts the other back.
+
+**Dismiss** leaves everything as it is. Either way the conflict goes from the list, on every device. **History** shows everything that has happened to the item.
+
+| Key | Action |
+|---|---|
+| Tab / Shift+Tab | Next / previous button |
+| ↑ / ↓ | Scroll |
+| Escape | Close |
 
 ## Visibility
 

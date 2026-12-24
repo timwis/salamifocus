@@ -40,6 +40,7 @@ import type {
   AgendasOutline,
   Actor,
   CaptureView,
+  Conflict,
   HistoryEntry,
   InboxEntry,
   OperationRecord,
@@ -130,6 +131,9 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       }
 
       const now = clock().toISOString();
+      // A client's clock can be ahead, but nothing is performed after it arrives.
+      const performedAt = request.performedAt && Date.parse(request.performedAt) < Date.parse(now) ? request.performedAt : now;
+      const performed = { edit: { operation: name, source: request.source ?? null, performedAt }, sessionId: request.sessionId ?? null, seen: request.seen ?? {} };
       let mutations: Mutations | null = null;
       let rejection: Rejection | null = null;
       try {
@@ -137,7 +141,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           if (request.invalid) throw new Rejection(request.invalid.code, request.invalid.reason);
           const definition = findOperation(name);
           if (!definition) throw new Rejection('unknown_operation', `"${name}" is not an operation.`);
-          mutations = new Mutations(sp, now);
+          mutations = new Mutations(sp, now, performed);
           await definition.apply(mutations, definition.parse(request.args, now));
         });
       } catch (error) {
@@ -158,8 +162,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           rejection_reason: rejection?.message ?? null,
           submitted: tx.json((request.submitted ?? request.args ?? null) as never),
           recorded_at: now,
-          // A client's clock can be ahead, but nothing is performed after it arrives.
-          performed_at: request.performedAt && Date.parse(request.performedAt) < Date.parse(now) ? request.performedAt : now,
+          performed_at: performedAt,
         })}`;
 
       if (rejection) return { opId, outcome: 'rejected', code: rejection.code, reason: rejection.message, duplicate: false };
@@ -646,6 +649,13 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
+  /** The edits that met something done on another device, oldest first, until the user has dealt with them. */
+  async function conflicts(): Promise<Conflict[]> {
+    return sql<Conflict[]>`
+      SELECT id, kind, entity, entity_id AS "entityId", details, raised_at AS "raisedAt"
+      FROM conflicts WHERE resolved_at IS NULL ORDER BY raised_at, id`;
+  }
+
   async function operation(opId: string): Promise<OperationRecord | null> {
     const [row] = await sql`SELECT * FROM operations WHERE id = ${opId}`;
     if (!row) return null;
@@ -681,6 +691,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
     untranscribedRecordings,
     vocabulary,
     history,
+    conflicts,
     operation,
   };
 }

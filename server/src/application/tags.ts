@@ -45,7 +45,7 @@ export const renameTag: OperationDefinition<RenameArgs> = {
     return { id: args.uuid(a, 'tagId'), name: args.text(a, 'name') };
   },
   async apply(mutations, { id, name }) {
-    await mutations.update('tag', id, { name: checkName(name) });
+    await mutations.edit('tag', id, { name: checkName(name) });
   },
 };
 
@@ -78,7 +78,7 @@ export const moveTag: OperationDefinition<MoveTagArgs> = {
       }
       patch.parent_id = parentId;
     }
-    await mutations.update('tag', tagId, patch);
+    await mutations.edit('tag', tagId, patch);
   },
 };
 

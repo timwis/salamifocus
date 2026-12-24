@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { CaptureBox } from './Capture.tsx';
+import { ConflictsButton, ConflictsDialog } from './conflicts/ConflictsDialog.tsx';
 import { isTyping, useRovingFocus } from './focus.ts';
 import { HistoryDialog, ShowHistoryProvider } from './history/HistoryDialog.tsx';
 import { Inbox } from './Inbox.tsx';
@@ -19,7 +20,9 @@ import { TagsPerspective } from './tags/TagsPerspective.tsx';
 import { SyncState } from './SyncState.tsx';
 
 type Region = 'perspectives' | 'sidebar' | 'outline';
-type Dialog = 'settings' | 'shortcuts' | { historyOf: string };
+type Dialog = 'conflicts' | 'settings' | 'shortcuts' | { historyOf: string };
+
+const dialogKeys: Record<string, Dialog> = { '!': 'conflicts', ',': 'settings', '?': 'shortcuts' };
 
 const regionElement = (region: Region) => document.querySelector<HTMLElement>(`[data-region="${region}"]`);
 
@@ -121,9 +124,10 @@ export function Shell() {
         startCapture();
         return;
       }
-      if (event.key === ',' || event.key === '?') {
+      const wanted = dialogKeys[event.key];
+      if (wanted) {
         event.preventDefault();
-        openDialog(event.key === ',' ? 'settings' : 'shortcuts');
+        openDialog(wanted);
         return;
       }
       const perspective = perspectives.find((p) => p.key === event.key);
@@ -154,6 +158,7 @@ export function Shell() {
       <header>
         <h1>salamifocus</h1>
         <SyncState />
+        <ConflictsButton onOpen={() => openDialog('conflicts')} />
         <button
           type="button"
           className="capture-button"
@@ -200,6 +205,7 @@ export function Shell() {
             </div>
           </ShowHistoryProvider>
           {capturing && <CaptureBox onClose={endCapture} />}
+          {dialog === 'conflicts' && <ConflictsDialog onHistory={(itemId) => openDialog({ historyOf: itemId })} onClose={closeDialog} />}
           {dialog === 'settings' && <SettingsDialog onClose={closeDialog} />}
           {dialog === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
           {dialog !== null && typeof dialog === 'object' && <HistoryDialog itemId={dialog.historyOf} onClose={closeDialog} />}

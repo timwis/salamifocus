@@ -924,6 +924,15 @@ dialog.history[open] {
 .history-body del {
   color: var(--muted);
 }
+.conflict-choices {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+.conflicts-button {
+  color: var(--accent);
+  font-weight: 600;
+}
 .history-button {
   justify-self: start;
   margin: 0.1rem 0.4rem;

@@ -85,6 +85,7 @@ const summaries: Record<OperationName, string> = {
   [OperationName.untagTask]: 'Tag removed',
   [OperationName.designateFolder]: 'Folder chosen for Actionable',
   [OperationName.designatePeopleTag]: 'People tag chosen',
+  [OperationName.resolveConflict]: 'Conflict dealt with',
 };
 
 /** What an operation did, from the point of view of the item whose history it is in. */
@@ -145,6 +146,7 @@ const columns: Record<string, Record<string, Column>> = {
   folder: { name: text('Name'), parent_id: named('Folder'), ...lifecycle },
   project: { name: text('Name'), kind: choice('Kind', kinds), status: choice('Status', statuses), folder_id: named('Folder'), ...dates, ...lifecycle },
   tag: { name: text('Name'), parent_id: named('Beneath'), ...lifecycle },
+  setting: { personal_folder_id: named('Actionable — Personal'), work_folder_id: named('Actionable — Work'), people_tag_id: named('People tag') },
 };
 
 // Shown elsewhere (the original capture and its recording), said by the entry itself, or of no meaning to a reader.
@@ -154,7 +156,7 @@ const unshownColumns = ['position', 'created_at', 'transcribed_at', 'failed_at']
 const sentence = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
 
 /** The before and after values of an entry's changes, in words. A column nothing here knows of is shown as it is stored. */
-export function describeChanges({ changes, names }: HistoryEntry, now: Date): HistoryDetail[] {
+export function describeChanges({ changes, names }: Pick<HistoryEntry, 'changes' | 'names'>, now: Date): HistoryDetail[] {
   // A removed task held only what the entry that created it says, as one with changes of its own is kept.
   if (changes.some(({ entity, kind }) => entity === 'task' && kind === 'delete')) return [];
   return changes.flatMap(({ entity, kind, before, after }): HistoryDetail[] => {

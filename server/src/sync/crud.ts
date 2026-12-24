@@ -1,4 +1,5 @@
-import { FolderScope, OperationName, peopleTagColumn, ProjectStatus, scopeFolderColumn, settingsId } from '@salamifocus/domain';
+import { FolderScope, normaliseName, normaliseNote, normaliseTitle, OperationName, peopleTagColumn, ProjectStatus, scopeFolderColumn, settingsId } from '@salamifocus/domain';
+import type { Row } from '../application/mutations.ts';
 
 /** One row change from a PowerSync client's upload queue, as the clients send it. */
 export interface CrudEntry {
@@ -16,6 +17,8 @@ export interface SubmittedOperation {
   /** When the client says it was performed, if it does. */
   performedAt: string | null;
   args: unknown;
+  /** What each row held on the client before the operation, as far as it says, by id. */
+  seen: Record<string, Row>;
   submitted: CrudEntry[];
   invalid?: { code: string; reason: string };
 }
@@ -39,7 +42,7 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
   }
 
   return groups.map(({ opId, name, performedAt, entries: group }) => {
-    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, submitted: group };
+    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, seen: seenIn(group), submitted: group };
     if (opId === null || name === null) {
       return { ...base, args: null, invalid: { code: 'missing_metadata', reason: 'The change was not tagged with an operation.' } };
     }
@@ -52,6 +55,26 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
       return { ...base, args: null, invalid: { code: 'malformed_operation', reason: error.message } };
     }
   });
+}
+
+function seenIn(entries: CrudEntry[]): Record<string, Row> {
+  return Object.fromEntries(entries.flatMap(({ id, old }) => (old && typeof old === 'object' ? [[id, asKept(old)]] : [])));
+}
+
+/** A client's copy of a row, as the server would keep it, for comparing the two. */
+function asKept(row: Record<string, unknown>): Row {
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]): [string, Row[string]] => {
+      if (column === 'flagged') return [column, Boolean(value)];
+      if (column === 'status') return [column, (value as string | null) ?? ProjectStatus.active];
+      if (column === 'note') return [column, normaliseNote(String(value ?? ''))];
+      if (typeof value !== 'string') return [column, value as Row[string]];
+      if (column === 'title') return [column, normaliseTitle(value)];
+      if (column === 'name') return [column, normaliseName(value)];
+      const isTime = (column.endsWith('_at') || column === 'defer_until') && !Number.isNaN(Date.parse(value));
+      return [column, isTime ? new Date(value).toISOString() : value];
+    }),
+  );
 }
 
 interface Metadata {
@@ -456,5 +479,11 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     const { id, data } = onlyUpdate(entries, 'settings', [peopleTagColumn]);
     if (id !== settingsId) throw new Malformed('Settings are kept in a single row.');
     return { tagId: data[peopleTagColumn] ?? null };
+  },
+
+  [OperationName.resolveConflict](entries) {
+    const { id, data } = onlyUpdate(entries, 'conflicts', ['resolved_at']);
+    if (typeof data.resolved_at !== 'string') throw new Malformed('Resolving a conflict must set when it was resolved.');
+    return { conflictId: id, resolvedAt: data.resolved_at };
   },
 };

@@ -162,6 +162,13 @@ const examples: Record<OperationName, () => Args | Promise<Args>> = {
   },
   [OperationName.designateFolder]: async () => ({ scope: 'personal', folderId: await folder() }),
   [OperationName.designatePeopleTag]: async () => ({ tagId: await tag() }),
+  [OperationName.resolveConflict]: async () => {
+    const taskId = await task();
+    await given(OperationName.renameTask, { taskId, title: 'Buy blue paint' });
+    const offline = { ...request(OperationName.renameTask, { taskId, title: 'Buy green paint' }), seen: { [taskId]: { title: 'Buy paint' } } };
+    assert.equal((await h.application.execute(offline)).outcome, 'applied');
+    return { conflictId: (await h.application.conflicts()).at(-1)!.id };
+  },
 };
 
 interface Change {
@@ -248,6 +255,7 @@ async function itemOf({ entity, id, before, after }: Change & { entity: Entity }
     case 'transcription':
       return (await h.application.capture(id))!.taskId;
     case 'setting':
+    case 'conflict':
       return null;
   }
 }

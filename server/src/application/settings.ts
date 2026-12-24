@@ -24,7 +24,7 @@ export const designateFolder: OperationDefinition<DesignateFolderArgs> = {
   },
   async apply(mutations: Mutations, { scope, folderId }) {
     await checkFolderExists(mutations, folderId);
-    await mutations.update('setting', settingsId, { [scopeFolderColumn[scope]]: folderId });
+    await mutations.edit('setting', settingsId, { [scopeFolderColumn[scope]]: folderId });
   },
 };
 
@@ -43,6 +43,6 @@ export const designatePeopleTag: OperationDefinition<DesignatePeopleTagArgs> = {
   },
   async apply(mutations: Mutations, { tagId }) {
     await checkTagExists(mutations, tagId);
-    await mutations.update('setting', settingsId, { [peopleTagColumn]: tagId });
+    await mutations.edit('setting', settingsId, { [peopleTagColumn]: tagId });
   },
 };
