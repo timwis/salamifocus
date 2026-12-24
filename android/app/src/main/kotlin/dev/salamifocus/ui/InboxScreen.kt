@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.powersync.sync.SyncStatusData
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.data.InboxTask
 import dev.salamifocus.data.titleFromTranscript
@@ -37,9 +36,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun InboxScreen(app: SalamifocusApp) {
     val inbox by remember { app.tasks.inbox() }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val pending by remember { app.tasks.pendingUploads() }.collectAsStateWithLifecycle(initialValue = 0L)
     val waitingRecordings by remember { app.recordingUploads.waiting() }.collectAsStateWithLifecycle(initialValue = emptySet())
-    val status by remember { app.database.currentStatus.asFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val capture = rememberCaptureState(app)
     val recorder by app.recordingState.collectAsStateWithLifecycle()
     val playback = rememberPlayback()
@@ -47,19 +44,13 @@ fun InboxScreen(app: SalamifocusApp) {
     val scope = rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Inbox", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        ScreenHeader(app, "Inbox") {
             TextButton(onClick = {
                 val session = app.sessions.session.value
                 app.sessions.clear()
                 if (session != null) scope.launch { app.api.signOut(session) }
             }) { Text("Sign out") }
         }
-        Text(
-            describe(status, pending + waitingRecordings.size),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("sync-status"),
-        )
         CaptureField(capture, modifier = Modifier.padding(vertical = 12.dp))
         capture.recent.firstOrNull()?.let {
             CaptureOutcome(app, it, named = true, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("capture-message"))
@@ -125,14 +116,4 @@ private fun RecordingControl(app: SalamifocusApp, recorder: RecordingState, play
     }
     val recording = app.recordings.file(captureId)
     if (remember(captureId, kept) { recording.exists() }) PlayButton(playback, recording)
-}
-
-private fun describe(status: SyncStatusData?, pending: Long): String {
-    val connection = if (status?.connected == true) "Online" else "Offline"
-    val uploads = when (pending) {
-        0L -> "All changes uploaded"
-        1L -> "1 change waiting to upload"
-        else -> "$pending changes waiting to upload"
-    }
-    return "$connection · $uploads"
 }

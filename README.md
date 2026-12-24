@@ -1,6 +1,6 @@
 # salamifocus
 
-A personal GTD application: a native Android client for capture, a desktop web client for processing, local-first storage on both, and a Postgres server they sync through. See [ADR 0001](docs/adr/0001-sync-stack.md) for the stack, [ADR 0003](docs/adr/0003-operations-and-history.md) for how changes are written, and [ADR 0004](docs/adr/0004-hosting-and-deployment.md) for hosting and backups.
+A personal GTD application: a native Android client for capture and for lists of tasks by context, a desktop web client for processing, local-first storage on both, and a Postgres server they sync through. See [ADR 0001](docs/adr/0001-sync-stack.md) for the stack, [ADR 0003](docs/adr/0003-operations-and-history.md) for how changes are written, and [ADR 0004](docs/adr/0004-hosting-and-deployment.md) for hosting and backups.
 
 ## Layout
 
@@ -52,7 +52,7 @@ pnpm test
 
 The one test against the real transcription provider is skipped unless `TRANSCRIPTION_API_KEY` is set: run it with `TRANSCRIPTION_API_KEY=op://<vault>/<item>/<field> op run -- pnpm test`.
 
-The server tests create a throwaway database per test file on the Postgres from `compose.yaml` (`TEST_DATABASE_URL`) and drive the application's public operations and queries, or its HTTP endpoints as a client would. Both the server tests and the web end-to-end tests also run every example in `fixtures/`, so the clients are held to the same expected behaviour.
+The server tests create a throwaway database per test file on the Postgres from `compose.yaml` (`TEST_DATABASE_URL`) and drive the application's public operations and queries, or its HTTP endpoints as a client would. The server tests and both clients' end-to-end tests also run the examples in `fixtures/`, so the clients are held to the same expected behaviour.
 
 The end-to-end tests drive the real clients. Each run starts its own throwaway stack (a Compose project per checkout, `salamifocus-e2e-<checkout directory>`, from `compose.e2e.yaml`) with an in-memory Postgres, its own PowerSync and its own app server, all on free ports picked at the start of the run (`e2e/support/ports.ts`). It removes the stack afterwards, so development data is never touched, and runs in different checkouts don't get in each other's way. Docker must be running; the development stack need not be.
 

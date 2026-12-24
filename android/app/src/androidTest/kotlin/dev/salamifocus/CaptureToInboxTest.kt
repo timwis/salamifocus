@@ -2,22 +2,16 @@ package dev.salamifocus
 
 import android.Manifest
 import android.os.Build
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.powersync.db.getLong
@@ -38,58 +32,22 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * Drives the real app against the real server, Postgres and PowerSync.
- *
- * Instrumentation arguments:
- * - serverUrl: the address the app signs in to (default http://10.0.2.2:3100)
- * - directServerUrl: the server without the network switch in between, used by
- *   the simulated web client (defaults to serverUrl)
- * - networkControl: the network switch's control address; offline tests are
- *   skipped without it
- * - transcriptionService: the stand-in transcription service the server uses
- *   (e2e/support/transcription.ts); transcription tests are skipped without it
- * - password: the owner password (default "salami")
+ * Captures and what becomes of them. Besides those of [SignedInTest], it takes the instrumentation argument
+ * transcriptionService: the stand-in transcription service the server uses (e2e/support/transcription.ts);
+ * transcription tests are skipped without it.
  */
 @RunWith(AndroidJUnit4::class)
-class CaptureToInboxTest {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
-    private val args = InstrumentationRegistry.getArguments()
-    private val serverUrl = args.getString("serverUrl") ?: "http://10.0.2.2:3100"
-    private val directServerUrl = args.getString("directServerUrl") ?: serverUrl
-    private val networkControl = args.getString("networkControl")
+class CaptureToInboxTest : SignedInTest() {
     private val transcriptionService = args.getString("transcriptionService")
-    private val password = args.getString("password") ?: "salami"
-    private val app get() = ApplicationProvider.getApplicationContext<SalamifocusApp>()
-    private val run = UUID.randomUUID().toString().take(8)
-    private var scenario: ActivityScenario<MainActivity>? = null
-
-    @Before
-    fun start() {
-        network("online")
-        app.sessions.clear()
-        scenario = ActivityScenario.launch(MainActivity::class.java)
-        signIn()
-    }
-
-    @After
-    fun stop() {
-        scenario?.close()
-        network("online")
-    }
 
     @Test
     fun aCaptureReachesTheServerAndARenameOnTheWebComesBack() {
@@ -388,23 +346,11 @@ class CaptureToInboxTest {
 
     /** Waits for a task's row to show some text as well as its title, scrolling the list to it. */
     private fun waitForRow(title: String, text: String) {
-        try {
-            compose.waitUntil(timeoutMillis = 30_000) { compose.scrollToRow("inbox", hasText(title) and hasText(text)) }
-        } catch (e: ComposeTimeoutException) {
-            compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
-            throw AssertionError("\"$title\" never showed \"$text\"", e)
-        }
+        waitFor("\"$title\" never showed \"$text\"") { compose.scrollToRow("inbox", hasText(title) and hasText(text)) }
     }
 
     private fun recordingUploadJobs(): List<WorkInfo.State> =
         WorkManager.getInstance(app).getWorkInfosForUniqueWork(RecordingUploadWorker.NAME).get().map { it.state }
-
-    private fun signIn() {
-        compose.onNodeWithTag("server-url").performTextReplacement(serverUrl)
-        compose.onNodeWithTag("password").performTextInput(password)
-        compose.onNodeWithText("Sign in").performClick()
-        waitForText("Inbox")
-    }
 
     private fun capture(text: String) {
         compose.onNodeWithTag("capture-field").performTextInput(text)
@@ -418,28 +364,12 @@ class CaptureToInboxTest {
             true -> hasText(title) and hasText("Waiting to upload", substring = true)
             false -> hasText(title) and !hasText("Waiting to upload", substring = true)
         }
-        try {
-            compose.waitUntil(timeoutMillis = 30_000) { compose.scrollToRow("inbox", row) }
-        } catch (e: ComposeTimeoutException) {
-            compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
-            throw AssertionError("\"$title\" never appeared in the Inbox", e)
-        }
+        waitFor("\"$title\" never appeared in the Inbox") { compose.scrollToRow("inbox", row) }
     }
 
     private fun waitForNoTask(title: String) {
         val row = hasText(title) and hasAnyAncestor(hasTestTag("inbox"))
         compose.waitUntil(timeoutMillis = 30_000) { compose.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
-    }
-
-    private fun waitForText(text: String, substring: Boolean = false) {
-        try {
-            compose.waitUntil(timeoutMillis = 30_000) {
-                compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
-            }
-        } catch (e: ComposeTimeoutException) {
-            compose.onRoot(useUnmergedTree = true).printToLog("CaptureToInboxTest")
-            throw AssertionError("\"$text\" never appeared", e)
-        }
     }
 
     /** The states of the background jobs that keep the app alive to upload. */
@@ -448,11 +378,5 @@ class CaptureToInboxTest {
 
     private fun localTaskId(title: String): String = runBlocking {
         app.database.get("SELECT id FROM tasks WHERE title = ?", listOf(title)) { it.getString("id") }
-    }
-
-    private fun network(state: String) {
-        val control = networkControl ?: return
-        val request = Request.Builder().url("$control/$state").post(ByteArray(0).toRequestBody()).build()
-        OkHttpClient().newCall(request).execute().close()
     }
 }

@@ -5,6 +5,7 @@ import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
 import dev.salamifocus.data.AppSchema
 import dev.salamifocus.data.Connector
+import dev.salamifocus.data.Lists
 import dev.salamifocus.data.RecordingUploadWorker
 import dev.salamifocus.data.RecordingUploads
 import dev.salamifocus.data.Recordings
@@ -29,6 +30,7 @@ class SalamifocusApp : Application() {
     lateinit var api: ServerApi
     lateinit var database: PowerSyncDatabase
     lateinit var tasks: Tasks
+    lateinit var lists: Lists
     lateinit var recordings: Recordings
     lateinit var recordingUploads: RecordingUploads
     val recordingState = MutableStateFlow<RecordingState>(RecordingState.Idle)
@@ -43,6 +45,7 @@ class SalamifocusApp : Application() {
             dbFilename = "salamifocus.db",
         )
         tasks = Tasks(database)
+        lists = Lists(database)
         recordings = Recordings(this, tasks)
         recordingUploads = RecordingUploads(database, recordings, sessions, api)
         // Listed now, before anything can start a new recording.

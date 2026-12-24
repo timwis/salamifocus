@@ -41,15 +41,39 @@ val AppSchema = Schema(
                 Column.text("created_at"),
                 Column.text("project_id"),
                 Column.text("parent_id"),
+                Column.text("position"),
+                Column.text("note"),
                 Column.text("completed_at"),
                 Column.text("dropped_at"),
                 Column.text("deleted_at"),
+                Column.text("defer_until"),
+                Column.text("due_at"),
+                Column.integer("flagged"),
+                Column.text("repeat_mode"),
+                Column.text("repeat_time_zone"),
+                Column.integer("repeat_day"),
             ),
             indexes = listOf(Index("parent", listOf(IndexedColumn.ascending("parent_id")))),
             options = synced,
         ),
-        // Only what the Inbox needs: a task in a dropped project counts as dropped.
-        Table(name = "projects", columns = listOf(Column.text("dropped_at")), options = synced),
+        Table(
+            name = "projects",
+            columns = listOf(
+                Column.text("name"),
+                Column.text("status"),
+                Column.text("folder_id"),
+                Column.text("dropped_at"),
+                Column.text("deleted_at"),
+                Column.text("defer_until"),
+                Column.text("due_at"),
+            ),
+            options = synced,
+        ),
+        Table(
+            name = "tags",
+            columns = listOf(Column.text("name"), Column.text("parent_id"), Column.text("position"), Column.text("deleted_at")),
+            options = synced,
+        ),
         Table(
             name = "captures",
             columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("recording_type"), Column.text("captured_at")),
@@ -133,18 +157,10 @@ data class InboxTask(
 private fun waitingToUploadSql(idExpression: String) =
     "$idExpression IN (SELECT json_extract(data, '\$.id') FROM ps_crud WHERE json_extract(data, '\$.type') = 'tasks')"
 
-// The drop date in effect for a task (aliased t): its own, that of a task it is beneath or its project's. This
-// repeats droppedAt in domain/src/availability.ts.
-private const val DROPPED_AT =
-    "(WITH RECURSIVE up(id, parent_id, value) AS (SELECT t.id, t.parent_id, t.dropped_at " +
-        "UNION SELECT p.id, p.parent_id, p.dropped_at FROM tasks p JOIN up ON p.id = up.parent_id) SELECT min(value) FROM " +
-        "(SELECT value FROM up UNION ALL SELECT pr.dropped_at FROM projects pr WHERE pr.id = t.project_id) AS inherited)"
-
 // Whether a task (aliased t) is in the Inbox: unfinished, not dropped or deleted, and still lacking a project or a
 // tag. This repeats the Inbox rule in domain/src/inbox.ts.
 private const val IN_INBOX =
-    "t.deleted_at IS NULL AND t.completed_at IS NULL AND $DROPPED_AT IS NULL " +
-        "AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id))"
+    "$OPEN AND (t.project_id IS NULL OR NOT EXISTS (SELECT 1 FROM task_tags tt WHERE tt.task_id = t.id))"
 
 class Tasks(private val db: PowerSyncDatabase) {
     /**

@@ -30,6 +30,9 @@ android {
         }
     }
 
+    // The behaviour examples every client's tests run (see fixtures/README.md).
+    sourceSets["androidTest"].assets.directories.add("../../fixtures")
+
     buildFeatures {
         compose = true
         buildConfig = true

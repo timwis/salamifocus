@@ -12,6 +12,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -42,6 +43,33 @@ class SimulatedWebClient private constructor(private val serverUrl: String, priv
         val response = post(serverUrl, "/api/sync/upload", body.toString(), token)
         return Json.parseToJsonElement(response).jsonObject["results"]!!.jsonArray[0].jsonObject["outcome"]!!.jsonPrimitive.content
     }
+
+    /** Creates a tag, beneath [parentId] if given, and returns its id. */
+    fun createTag(name: String, parentId: String? = null): String =
+        create("create_tag", "tags", mapOf("name" to name, "position" to "a0") + ofNotNull("parent_id" to parentId))
+
+    fun createProject(name: String, folderId: String? = null): String =
+        create("create_project", "projects", mapOf("name" to name, "kind" to "project", "position" to "a0") + ofNotNull("folder_id" to folderId))
+
+    /** Creates a task in a project, beneath [parentId] if given, carrying these tags, and returns its id. */
+    fun createTask(title: String, projectId: String, vararg tagIds: String, parentId: String? = null): String {
+        val data = mapOf("title" to title, "project_id" to projectId, "position" to "a0", "created_at" to Instant.now().toString())
+        val taskId = create("create_task", "tasks", data + ofNotNull("parent_id" to parentId))
+        for (tagId in tagIds) create("tag_task", "task_tags", mapOf("task_id" to taskId, "tag_id" to tagId))
+        return taskId
+    }
+
+    /** Changes one row, which the server must accept. */
+    fun change(operation: String, table: String, id: String, vararg data: Pair<String, String>) =
+        check(write(operation, "PATCH", table, id, data.toMap()) == "applied") { "The server refused $operation" }
+
+    private fun create(operation: String, table: String, data: Map<String, String>): String {
+        val id = UUID.randomUUID().toString()
+        check(write(operation, "PUT", table, id, data) == "applied") { "The server refused $operation" }
+        return id
+    }
+
+    private fun ofNotNull(entry: Pair<String, String?>): Map<String, String> = entry.second?.let { mapOf(entry.first to it) }.orEmpty()
 
     /** A voice capture's recording as the server serves it, or null if it has not been uploaded. */
     fun recording(captureId: String): ByteArray? {

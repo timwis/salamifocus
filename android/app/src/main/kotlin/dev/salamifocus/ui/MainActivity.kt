@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val session by app.sessions.session.collectAsStateWithLifecycle()
-                if (session == null) SignInScreen(app) else InboxScreen(app)
+                if (session == null) SignInScreen(app) else HomeScreen(app)
             }
         }
     }
