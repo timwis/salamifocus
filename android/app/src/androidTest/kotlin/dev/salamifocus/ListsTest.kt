@@ -48,7 +48,7 @@ class ListsTest : SignedInTest() {
 
         compose.onNodeWithTag("title").assertTextEquals("Errands $run")
         waitForRow("Errands $run : Chemist $run")
-        waitForRow("Buy stamps $run", "Due Mon 5 Jan 2099 · Home $run · Quick $run")
+        waitForRow("Buy stamps $run", "Home $run · Quick $run · Due Mon 5 Jan 2099")
         waitForRow("Collect the prescription $run", "Deferred until", "Home $run")
         waitForNoRow("Post the parcel $run")
 

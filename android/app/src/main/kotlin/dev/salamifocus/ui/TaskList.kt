@@ -72,11 +72,14 @@ private fun TaskRow(task: ListedTask, under: PlacedTag?, onComplete: (ListedTask
     }
 }
 
-/** What holds a task back, its dates, its project, and its tags besides the one it is listed under. */
+/** A task's project, so that it lines up from row to row, its tags besides the one it is listed under, what holds it back and its dates. */
 @Composable
 private fun details(task: ListedTask, under: PlacedTag?): AnnotatedString {
     val overdue = SpanStyle(color = MaterialTheme.colorScheme.error)
     val parts = buildList {
+        task.projectName?.let { add(AnnotatedString(it)) }
+        val others = task.tags.filter { it.id != under?.id }
+        if (others.isNotEmpty()) add(AnnotatedString(others.joinToString { it.name }))
         task.unavailable.forEach { reason ->
             when (reason) {
                 Unavailable.BLOCKED -> add(AnnotatedString("Blocked"))
@@ -89,9 +92,6 @@ private fun details(task: ListedTask, under: PlacedTag?): AnnotatedString {
             add(if (task.overdue) buildAnnotatedString { withStyle(overdue) { append(due) } } else AnnotatedString(due))
         }
         if (task.repeats) add(AnnotatedString("Repeats monthly"))
-        task.projectName?.let { add(AnnotatedString(it)) }
-        val others = task.tags.filter { it.id != under?.id }
-        if (others.isNotEmpty()) add(AnnotatedString(others.joinToString { it.name }))
     }
     return buildAnnotatedString {
         parts.forEachIndexed { index, part ->
