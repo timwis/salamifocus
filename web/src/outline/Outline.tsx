@@ -52,7 +52,7 @@ export interface OutlineGroup {
   newTask?: { projectId: string | null; tagId: string | null };
   /**
    * Whether the tasks are in an order and hierarchy of their own (a project's, in full), which new tasks slot into
-   * and Alt+arrows change. Otherwise a task added to a project goes at its end.
+   * and the move keys change. Otherwise a task added to a project goes at its end.
    */
   ordered: boolean;
   /** The project the group is, whose dates can be edited and which can be completed or dropped from its heading. */

@@ -37,10 +37,10 @@ test('tags are created, nested, reordered and renamed from the keyboard', async 
   expect(await outline()).toEqual(['Anchor tag', '@Computer', 'Shallow work', 'Low energy']);
 
   // Alt+→ nests a tag under the one above it; Alt+↑ reorders among siblings.
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect.poll(outline).toEqual(['Anchor tag', '@Computer', 'Shallow work', '  Low energy']);
   await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect.poll(outline).toEqual(['Anchor tag', '@Computer', '  Shallow work', '    Low energy']);
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Alt+ArrowUp');

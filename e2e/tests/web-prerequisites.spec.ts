@@ -26,18 +26,18 @@ test('tasks are indented beneath others as prerequisites and outdented again, ta
   // Heading, then the second task: indent it beneath the first.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect
     .poll(() => shownOutline(page, report))
     .toEqual(['Compile the report', '  Email Steve to request the document', 'Find Steve’s address', 'Draft the summary']);
 
   // Indenting the next one makes it a sibling of the first child, then a child of that child.
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect
     .poll(() => shownOutline(page, report))
     .toEqual(['Compile the report', '  Email Steve to request the document', '  Find Steve’s address', 'Draft the summary']);
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect
     .poll(() => shownOutline(page, report))
     .toEqual(['Compile the report', '  Email Steve to request the document', '    Find Steve’s address', 'Draft the summary']);
@@ -45,7 +45,7 @@ test('tasks are indented beneath others as prerequisites and outdented again, ta
 
   // Outdenting and reordering a parent move its children with it.
   await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('[');
   await expect
     .poll(() => shownOutline(page, report))
     .toEqual(['Compile the report', 'Email Steve to request the document', '  Find Steve’s address', 'Draft the summary']);
@@ -67,8 +67,8 @@ test('tasks are indented beneath others as prerequisites and outdented again, ta
   // Indenting the first task, or outdenting a top-level one, does nothing.
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Alt+ArrowRight');
-  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press(']');
+  await page.keyboard.press('[');
   await page.reload();
   await expect.poll(() => shownOutline(page, report)).toEqual(expected);
 });

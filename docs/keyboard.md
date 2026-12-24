@@ -6,7 +6,8 @@ The web client is meant to be used from the keyboard. This is the reference for 
 
 - **Regions.** The screen has up to three regions: perspective navigation, the perspective's sidebar, and the main outline. Each region is one stop in the Tab order. **Tab** and **Shift+Tab** move between regions, and arrow keys move within one.
 - **Plain keys are commands only when you are not typing.** Single-letter and digit commands are ignored while a text field has focus.
-- **Avoid browser and OS shortcuts.** Bindings do not use Cmd or Ctrl with letters (new tab, find, reload, close), and do not use F6 or Alt+letter, which browsers and Linux desktops claim.
+- **Avoid browser and OS shortcuts.** Bindings do not use Cmd or Ctrl with letters (new tab, find, reload, close), and do not use F6 or Alt+letter, which browsers and Linux desktops claim. Back and Forward stay the browser's: Cmd+← / Cmd+→ on macOS, and Alt+← / Alt+→ on Linux.
+- **Moving things is the same everywhere.** Alt+↑ / Alt+↓ move the current item among its siblings, and **]** / **[** move it in or out a level. On macOS, where a browser has no use for them, Alt+→ / Alt+← do the same as ] / [.
 - **Escape** abandons the edit in progress. **Enter** saves it.
 - **Where the keys go.** The region with keyboard focus has an accent line along its top, and its current row is outlined in blue. In other regions the current row and selection stay marked in grey.
 - **Focus is never lost.** It starts in the perspective when the app opens, and stays in the app through Back and Forward. When the current row disappears, the row now in its place becomes current, and an emptied region keeps focus itself. Closing the capture box or Settings goes back to the region they were opened from.
@@ -33,7 +34,7 @@ The web client is meant to be used from the keyboard. This is the reference for 
 
 Inbox, Projects, Tags, Flagged and Agendas can show more or less of the system. The choice is shown above the outline, kept in the address (so a reload keeps it), and remembered for each perspective while the app is open. Flagged starts at Available, the others at Remaining. In the Inbox, Everything shows the completed and dropped tasks that never got a project or a tag, so one dropped there can still be found and restored.
 
-- **Available**: only tasks that can be worked on now. Blocked and deferred tasks, and tasks in paused projects, are left out; a deferred task joins when its date arrives. A prerequisite whose parent is left out is shown where the parent was. Since only part of each project is shown, Alt+arrows do nothing here, a new task goes at the end of its project, and a paused or deferred project takes no new tasks (they would not be shown). A task you are editing stays until you stop, even when an edit (such as a defer date) means it is no longer available.
+- **Available**: only tasks that can be worked on now. Blocked and deferred tasks, and tasks in paused projects, are left out; a deferred task joins when its date arrives. A prerequisite whose parent is left out is shown where the parent was. Since only part of each project is shown, the keys that move a task do nothing here, a new task goes at the end of its project, and a paused or deferred project takes no new tasks (they would not be shown). A task you are editing stays until you stop, even when an edit (such as a defer date) means it is no longer available.
 - **Remaining**: every unfinished task, blocked and deferred ones and those in paused projects included.
 - **Everything**: completed and dropped tasks as well, each in its place, struck through and marked **Completed** or **Dropped** with the day and time. Completing or dropping a task here leaves it in place.
 
@@ -105,8 +106,8 @@ Folders, projects and single-action lists. Selecting a folder shows every projec
 | D | Drop the project or single-action list, or restore it if it is dropped |
 | Delete or Backspace | Delete the project or single-action list and its tasks, or an empty folder |
 | Alt+↑ / Alt+↓ | Move the item up or down among its siblings |
-| Alt+→ | Move the item into the folder just above it |
-| Alt+← | Move the item out of its folder |
+| ] | Move the item into the folder just above it |
+| [ | Move the item out of its folder |
 
 A new item goes at the end of the focused folder, or just after the focused project or list.
 
@@ -139,8 +140,8 @@ Tags nest to any depth. One tag is selected at a time; selecting it covers its d
 | Enter or F2 | Rename |
 | N | New tag, just after the current one (after its children, if it has any) |
 | Alt+↑ / Alt+↓ | Move the tag up or down among its siblings |
-| Alt+→ | Move the tag inside the tag just above it |
-| Alt+← | Move the tag out of its parent |
+| ] | Move the tag inside the tag just above it |
+| [ | Move the tag out of its parent |
 | Delete or Backspace | Delete the tag, taking it off its tasks |
 
 Deleting a tag leaves its tasks as they are, without it; one left with no tag waits in the Inbox again. With tags beneath it, you are asked first: they are deleted with it (Enter) or nothing is (Escape). The People tag, deleted, stops being chosen.
@@ -163,8 +164,8 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 | Space | On a project heading: complete or reopen the project, as E does in the sidebar, or restore a dropped one. On a task: complete it. It leaves the outline (except under Everything) and the row now in its place becomes current. With unfinished tasks beneath it, you are asked first, then they are all completed together (Enter) or nothing is (Escape); the question says how many repeating tasks among them will stop repeating. Marking it unfinished again leaves those completed. On a dropped task, under Everything: restore it, as D does. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |
 | L | Play the recording of a voice capture, or stop it. A voice capture's row says **Recording not uploaded yet** until the phone has uploaded it, and then offers **Play recording**, which can be clicked to do the same. The task's editor shows that it was captured by voice, with a player that can be moved through |
 | Alt+↑ / Alt+↓ | Move the task, with its children, up or down among its siblings. The order is for your reading only; it never makes one task wait for another |
-| Alt+→ | Indent: make the task a prerequisite of the task above it at the same level (it becomes that task's last child). Its own children come with it |
-| Alt+← | Outdent: move the task out of its parent, to just after it. Its own children come with it |
+| ] | Indent: make the task a prerequisite of the task above it at the same level (it becomes that task's last child). Its own children come with it |
+| [ | Outdent: move the task out of its parent, to just after it. Its own children come with it |
 | N | New task straight after the current row and its children, beneath the same parent (on a project heading: at the top of that project). In Tags, it goes at the end of the current row's tag group, carries that tag, and waits in the Inbox until it has a project. Enter saves it and starts another; Enter on an empty row or Escape stops. The **+ New task** button does the same |
 
 ### Editing a task

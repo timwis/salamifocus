@@ -1,14 +1,19 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { isMac } from './platform.ts';
 
 /** Among an item's siblings, or in or out a level. */
 export type Direction = 'up' | 'down' | 'in' | 'out';
 
-const directions: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'in', ArrowLeft: 'out' };
+// Alt+← and Alt+→ are Back and Forward in browsers on Linux, so they are left alone there.
+const withAlt: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ...(isMac ? { ArrowRight: 'in', ArrowLeft: 'out' } : {}) };
 
 /** The direction a key press moves the current item in, or null when it is not a key for moving. */
 export function directionOf(event: KeyboardEvent): Direction | null {
-  if (!event.altKey || event.ctrlKey || event.metaKey) return null;
-  return directions[event.key] ?? null;
+  if (event.ctrlKey || event.metaKey) return null;
+  // Some keyboards type the brackets with Alt.
+  if (event.key === ']') return 'in';
+  if (event.key === '[') return 'out';
+  return event.altKey ? (withAlt[event.key] ?? null) : null;
 }
 
 /**

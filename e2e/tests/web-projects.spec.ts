@@ -57,10 +57,10 @@ test('folders, projects and single-action lists are created, nested, reordered a
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Alt+ArrowDown');
   await expect.poll(() => sidebarOutline(page)).toEqual(['Anchor', 'Personal', '  Miscellaneous', '  Parents', '  Passport renewed']);
-  await page.keyboard.press('Alt+ArrowRight');
+  await page.keyboard.press(']');
   await expect.poll(() => sidebarOutline(page)).toEqual(['Anchor', 'Personal', '  Miscellaneous', '  Parents', '    Passport renewed']);
   await expect(treeItem(page, `Passport renewed ${run}`)).toBeFocused();
-  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('[');
   await expect.poll(() => sidebarOutline(page)).toEqual(['Anchor', 'Personal', '  Miscellaneous', '  Parents', '  Passport renewed']);
 
   await page.keyboard.press('Enter');

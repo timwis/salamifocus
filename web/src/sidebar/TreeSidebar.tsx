@@ -42,7 +42,7 @@ export interface TreeSidebarProps<N extends TreeNode> {
   onSelect: (ids: string[]) => void;
   /** Used for the icon and `data-kind`. */
   kindOf: (node: N) => string;
-  /** Whether an item can be moved into this one with Alt+→. */
+  /** Whether an item can be moved into this one. */
   canContain: (node: N) => boolean;
   /** Whether a new item goes inside this one (at the end) rather than after it. */
   createsInside: (node: N) => boolean;
@@ -258,6 +258,8 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     const direction = directionOf(event);
     if (direction) return handled(), move(focused.node.id, direction, event.repeat);
     if (altKey) return;
+    // Cmd+← and Cmd+→ are Back and Forward in browsers on macOS.
+    if ((ctrlKey || metaKey) && (key === 'ArrowLeft' || key === 'ArrowRight')) return;
     const how = shiftKey ? 'extend' : ctrlKey || metaKey ? 'focus' : 'select';
     switch (key) {
       case 'ArrowDown':

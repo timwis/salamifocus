@@ -185,7 +185,7 @@ test('under Available, a new task goes at the end of its project, Alt+arrows lea
   await page.keyboard.press('Tab');
   await page.keyboard.press('End');
   await page.keyboard.press('Alt+ArrowUp');
-  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('[');
   await page.keyboard.press('Home');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('n');

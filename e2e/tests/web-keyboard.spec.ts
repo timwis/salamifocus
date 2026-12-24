@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { password } from '../support/env.ts';
 import { server } from '../support/server.ts';
-import { run } from '../support/web.ts';
+import { run, shownOutline } from '../support/web.ts';
 
 // The desktop client worked entirely from the keyboard: nothing here uses the mouse, except where a test says so.
 // Names don't end in the run's suffix, so they stay out of other tests' sidebar checks.
@@ -22,16 +22,6 @@ async function signInByKeyboard(page: Page, path = '/') {
   await press(page, 'Enter');
   await expect(page.getByRole('navigation', { name: 'Perspectives' })).toBeVisible();
 }
-
-/** The outline's task titles, children indented beneath their parents, without this run's suffix. */
-const shownTasks = (page: Page) =>
-  outline(page)
-    .locator('li.task-row')
-    .evaluateAll(
-      (rows, suffix) =>
-        rows.map((row) => `${'  '.repeat(Number(row.getAttribute('aria-level') ?? 1) - 1)}${row.querySelector('.task-title')?.textContent}`.replace(suffix, '')),
-      ` (${run})`,
-    );
 
 async function emptyInbox(phone: SimulatedDevice) {
   for (const task of await server.inbox()) await phone.deleteTask(task.id);
@@ -177,7 +167,8 @@ test('when what is being named or added to disappears, focus goes to the next ro
 test('moves pressed in quick succession each count, in the outline and the sidebar', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
   const { folderId } = await phone.createFolder(`Bakery (${run})`, { position: 'a7z' });
-  const { projectId } = await phone.createProject(`Sourdough perfected (${run})`, { folderId, position: 'a0' });
+  const sourdough = `Sourdough perfected (${run})`;
+  const { projectId } = await phone.createProject(sourdough, { folderId, position: 'a0' });
   await phone.createProject(`Oven repaired (${run})`, { folderId, position: 'a1' });
   await phone.createProject(`Stall booked (${run})`, { folderId, position: 'a2' });
   for (const [i, title] of ['Feed the starter', 'Weigh the flour', 'Mix the dough', 'Shape the loaves', 'Heat the oven'].entries()) {
@@ -189,17 +180,60 @@ test('moves pressed in quick succession each count, in the outline and the sideb
   await expect(row(page, `Feed the starter (${run})`)).toBeFocused();
 
   await press(page, 'Alt+ArrowDown', 'Alt+ArrowDown', 'Alt+ArrowDown');
-  await expect.poll(() => shownTasks(page)).toEqual(['Weigh the flour', 'Mix the dough', 'Shape the loaves', 'Feed the starter', 'Heat the oven']);
+  await expect.poll(() => shownOutline(page, sourdough)).toEqual(['Weigh the flour', 'Mix the dough', 'Shape the loaves', 'Feed the starter', 'Heat the oven']);
   await expect(row(page, `Feed the starter (${run})`)).toBeFocused();
-  await press(page, 'Alt+ArrowUp', 'Alt+ArrowUp', 'Alt+ArrowRight');
+  await press(page, 'Alt+ArrowUp', 'Alt+ArrowUp', ']');
   const nested = ['Weigh the flour', '  Feed the starter', 'Mix the dough', 'Shape the loaves', 'Heat the oven'];
-  await expect.poll(() => shownTasks(page)).toEqual(nested);
+  await expect.poll(() => shownOutline(page, sourdough)).toEqual(nested);
   await expect.poll(async () => (await server.projects([projectId]))[0]?.tasks.map((t) => `${'  '.repeat(t.depth - 1)}${t.title.replace(` (${run})`, '')}`)).toEqual(nested);
 
   await press(page, 'Shift+Tab');
-  await expect(sidebarItem(page, `Sourdough perfected (${run})`)).toBeFocused();
+  await expect(sidebarItem(page, sourdough)).toBeFocused();
   await press(page, 'Alt+ArrowDown', 'Alt+ArrowDown');
   const projects = () => page.getByRole('treeitem', { name: new RegExp(`(perfected|repaired|booked) \\(${run}\\)$`) }).allTextContents();
-  await expect.poll(projects).toEqual([`Oven repaired (${run})`, `Stall booked (${run})`, `Sourdough perfected (${run})`]);
-  await expect(sidebarItem(page, `Sourdough perfected (${run})`)).toBeFocused();
+  await expect.poll(projects).toEqual([`Oven repaired (${run})`, `Stall booked (${run})`, sourdough]);
+  await expect(sidebarItem(page, sourdough)).toBeFocused();
 });
+
+for (const { system, platform, movesWithAlt } of [
+  { system: 'macOS', platform: 'MacIntel', movesWithAlt: true },
+  { system: 'Linux', platform: 'Linux x86_64', movesWithAlt: false },
+]) {
+  test(`on ${system}, ] and [ indent and outdent, and the browser keeps its own keys for Back and Forward`, async ({ page }) => {
+    await page.addInitScript((platform) => {
+      Object.defineProperty(navigator, 'platform', { get: () => platform });
+      // Which arrow presses the app took for itself, once it has had its turn.
+      const taken: string[] = [];
+      Object.assign(window, { taken });
+      window.addEventListener('load', () =>
+        window.addEventListener('keydown', (e) => e.defaultPrevented && taken.push([e.altKey && 'Alt', e.metaKey && 'Meta', e.key].filter(Boolean).join('+'))),
+      );
+    }, platform);
+    const taken = () => page.evaluate(() => (window as unknown as { taken: string[] }).taken.splice(0));
+    const phone = await SimulatedDevice.signIn();
+    const band = `Band booked for ${system} (${run})`;
+    const { projectId } = await phone.createProject(band, { position: movesWithAlt ? 'a7u1' : 'a7u2' });
+    await phone.createTask(projectId, `Ask for quotes (${run})`, 'a0');
+    await phone.createTask(projectId, `Hear them play (${run})`, 'a1');
+    await signInByKeyboard(page, `/projects/${projectId}`);
+    await expect(row(page, `Hear them play (${run})`)).toBeVisible();
+    await expect(sidebarItem(page, band)).toBeFocused();
+    await press(page, 'Meta+ArrowLeft', 'Meta+ArrowRight', 'Alt+ArrowLeft', 'Alt+ArrowRight');
+    expect(await taken()).toEqual(movesWithAlt ? ['Alt+ArrowLeft', 'Alt+ArrowRight'] : []);
+    // Alt+→ may have moved it into a folder above; put it back.
+    if (movesWithAlt) await press(page, '[');
+
+    const flat = ['Ask for quotes', 'Hear them play'];
+    const nested = ['Ask for quotes', '  Hear them play'];
+    await press(page, 'Tab', 'End');
+    await expect(row(page, `Hear them play (${run})`)).toBeFocused();
+    await press(page, ']');
+    await expect.poll(() => shownOutline(page, band)).toEqual(nested);
+    await press(page, '[');
+    await expect.poll(() => shownOutline(page, band)).toEqual(flat);
+    await taken();
+    await press(page, 'Alt+ArrowRight');
+    expect(await taken()).toEqual(movesWithAlt ? ['Alt+ArrowRight'] : []);
+    await expect.poll(() => shownOutline(page, band)).toEqual(movesWithAlt ? nested : flat);
+  });
+}
