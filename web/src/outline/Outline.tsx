@@ -484,9 +484,14 @@ export function Outline({
                         {task.title}
                       </button>
                       {(recording || chips.length > 0 || task.projectName || completed || dropped || blocked || deferred || paused || pastDefer || task.dueBy || task.repeatMode) && (
+                        // The project and tags come first, so that they line up from row to row.
                         <span className="task-meta">
-                          {recording && <RecordingControl recording={recording} playing={playback.playing === recording.captureId} failed={playback.failed === recording.captureId} />}
-                          {recording && <TranscriptNote recording={recording} title={task.title} />}
+                          {task.projectName && <span className="task-project">{task.projectName}</span>}
+                          {chips.map(({ tag, path }) => (
+                            <span key={tag.id} className="tag-chip" title={path.join(tagPathSeparator)}>
+                              {tag.name}
+                            </span>
+                          ))}
                           {completed && <span className="completion">Completed {describeMoment(completed, now)}</span>}
                           {dropped && <span className="completion">Dropped {describeMoment(dropped, now)}</span>}
                           {blocked && (
@@ -513,12 +518,8 @@ export function Outline({
                             </span>
                           )}
                           {task.repeatMode && <span className="task-repeat">{repeatLabel[task.repeatMode]}</span>}
-                          {task.projectName && <span className="task-project">{task.projectName}</span>}
-                          {chips.map(({ tag, path }) => (
-                            <span key={tag.id} className="tag-chip" title={path.join(tagPathSeparator)}>
-                              {tag.name}
-                            </span>
-                          ))}
+                          {recording && <RecordingControl recording={recording} playing={playback.playing === recording.captureId} failed={playback.failed === recording.captureId} />}
+                          {recording && <TranscriptNote recording={recording} title={task.title} />}
                         </span>
                       )}
                       {prompt(key)}

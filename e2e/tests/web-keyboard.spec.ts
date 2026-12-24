@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { password } from '../support/env.ts';
 import { server } from '../support/server.ts';
@@ -237,3 +237,37 @@ for (const { system, platform, movesWithAlt } of [
     await expect.poll(() => shownOutline(page, band)).toEqual(movesWithAlt ? nested : flat);
   });
 }
+
+test('rows are compact, with the project, tags and dates in that order, grouped beneath full tag paths', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { folderId } = await phone.createFolder(`Allotment (${run})`, { position: 'a8t' });
+  const { projectId } = await phone.createProject(`Cold frame built (${run})`, { folderId });
+  const { tagId: computer } = await phone.createTag(`@Potting bench (${run})`, { position: 'a8t' });
+  const { tagId: tired } = await phone.createTag(`Half asleep (${run})`, { parentId: computer });
+  const { tagId: shop } = await phone.createTag(`Seed shop (${run})`, { position: 'a8u' });
+  const { taskId } = await phone.createTask(projectId, `Order seed potatoes (${run})`, 'a0');
+  for (const tagId of [tired, shop]) await phone.tagTask(taskId, tagId);
+  await phone.defer(taskId, '2026-01-05T09:00:00.000Z');
+  await phone.setDue(taskId, '2099-03-01T17:00:00.000Z');
+  await phone.createTask(projectId, `Sweep the path (${run})`, 'a1');
+  await phone.designateFolder('personal', folderId);
+
+  await signInByKeyboard(page, '/personal');
+  const path = `@Potting bench (${run}) : Half asleep (${run})`;
+  await expect(outline(page).getByRole('heading', { level: 3 })).toHaveText([path, `Seed shop (${run})`, 'Untagged']);
+  const potatoes = page.getByRole('list', { name: path }).getByRole('listitem');
+  await expect(potatoes.locator('.task-meta > *')).toHaveText([
+    `Cold frame built (${run})`,
+    `Half asleep (${run})`,
+    `Seed shop (${run})`,
+    /^Deferred until /,
+    /^Due /,
+  ]);
+
+  // As in the reference screenshots: a title over one line of details, and denser sidebar rows, nested by indenting.
+  const height = async (locator: Locator) => (await locator.boundingBox())!.height;
+  expect(await height(potatoes)).toBeLessThan(50);
+  expect(await height(sidebarItem(page, `@Potting bench (${run})`))).toBeLessThan(26);
+  const nameLeft = async (name: string) => (await sidebarItem(page, name).locator('.name').boundingBox())!.x;
+  expect(await nameLeft(`Half asleep (${run})`)).toBeGreaterThan(await nameLeft(`@Potting bench (${run})`));
+});
