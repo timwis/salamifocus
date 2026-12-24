@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -52,7 +53,7 @@ fun HomeScreen(app: SalamifocusApp) {
             }
         },
     ) { padding ->
-        Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+        Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding).safeDrawingPadding()) {
             kept.SaveableStateProvider(destination) {
                 when (destination) {
                     Destination.INBOX -> InboxScreen(app)
