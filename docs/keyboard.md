@@ -9,6 +9,7 @@ The web client is meant to be used from the keyboard. This is the reference for 
 - **Avoid browser and OS shortcuts.** Bindings do not use Cmd or Ctrl with letters (new tab, find, reload, close), and do not use F6 or Alt+letter, which browsers and Linux desktops claim.
 - **Escape** abandons the edit in progress. **Enter** saves it.
 - **Where the keys go.** The region with keyboard focus has an accent line along its top, and its current row is outlined in blue. In other regions the current row and selection stay marked in grey.
+- **Focus is never lost.** It starts in the perspective when the app opens, and stays in the app through Back and Forward. When the current row disappears, the row now in its place becomes current, and an emptied region keeps focus itself. Closing the capture box or Settings goes back to the region they were opened from.
 - **The mouse keeps the keys working.** Clicking a perspective opens it with focus in its sidebar (or its outline, if it has no sidebar). Clicking empty space in a region puts focus back on that region's current row.
 
 ## Everywhere
@@ -25,8 +26,8 @@ The web client is meant to be used from the keyboard. This is the reference for 
 | 8 | Go to Agendas (focus goes to the sidebar) |
 | Tab / Shift+Tab | Next / previous region |
 | V / Shift+V | In Inbox, Projects, Tags, Flagged and Agendas: show the next / previous of **Available**, **Remaining** and **Everything** (see [Visibility](#visibility)) |
-| C | Capture to the Inbox without leaving where you are. Enter saves and clears the box for the next one; Enter on an empty box or Escape closes it, and focus goes back where it was. The **+ Capture** button does the same |
-| , | Settings: choose the folder Actionable — Personal and Actionable — Work each show, and the People tag for Agendas. A choice is saved as soon as it is made; Escape or **Done** closes Settings and focus goes back where it was. The **Settings** button does the same |
+| C | Capture to the Inbox without leaving where you are. Enter saves and clears the box for the next one; Enter on an empty box or Escape closes it. The **+ Capture** button does the same |
+| , | Settings: choose the folder Actionable — Personal and Actionable — Work each show, and the People tag for Agendas. A choice is saved as soon as it is made; Escape or **Done** closes Settings. The **Settings** button does the same |
 
 ## Visibility
 

@@ -304,7 +304,7 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     ) : null;
 
   return (
-    <aside className="sidebar" data-region="sidebar" aria-label="Sidebar">
+    <aside className="sidebar" data-region="sidebar" tabIndex={-1} aria-label="Sidebar">
       <ul
         ref={roving.ref}
         role="tree"

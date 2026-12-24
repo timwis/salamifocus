@@ -152,6 +152,13 @@ export class SimulatedDevice {
     ]);
   }
 
+  /** Deletes a task and everything beneath it. One that repeats does not come back, as it would if completed. */
+  async deleteTask(taskId: string): Promise<void> {
+    await this.upload([
+      { op: 'PATCH', table: 'tasks', id: taskId, data: { deleted_at: new Date().toISOString() }, metadata: operationMetadata(OperationName.deleteTask) },
+    ]);
+  }
+
   /** Moves a task (with no tasks beneath it) to the end of another project. */
   async move(taskId: string, projectId: string): Promise<void> {
     await this.upload([

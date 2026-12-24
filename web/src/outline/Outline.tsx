@@ -396,7 +396,8 @@ export function Outline({
   );
 
   return (
-    <main data-region="outline" aria-labelledby="perspective-heading">
+    // Out of the Tab order explicitly: Firefox makes anything that scrolls a stop of its own.
+    <main data-region="outline" tabIndex={-1} aria-labelledby="perspective-heading">
       <div className="outline-header">
         <div>
           <h2 id="perspective-heading">{title}</h2>

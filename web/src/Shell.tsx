@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { CaptureBox } from './Capture.tsx';
 import { isTyping, useRovingFocus } from './focus.ts';
@@ -18,6 +18,17 @@ import { SyncState } from './SyncState.tsx';
 
 type Region = 'perspectives' | 'sidebar' | 'outline';
 
+const regionElement = (region: Region) => document.querySelector<HTMLElement>(`[data-region="${region}"]`);
+
+/** The region keyboard focus is in, if any. */
+const focusedRegion = () => (document.activeElement?.closest<HTMLElement>('[data-region]')?.dataset.region ?? null) as Region | null;
+
+/** Whether nothing has focus, as when the element that had it was removed. */
+function focusIsLost() {
+  const active = document.activeElement;
+  return !active || active === document.body || !active.isConnected;
+}
+
 /** Focuses the region's current row (its one Tab stop). */
 function focusCurrentRow(region: HTMLElement | null) {
   const target = region?.matches('[tabindex="0"]') ? region : region?.querySelector<HTMLElement>('[tabindex="0"]');
@@ -30,22 +41,23 @@ function focusCurrentRow(region: HTMLElement | null) {
  * the region's data loaded, unless the user has moved focus since.
  */
 function focusRegion(region: Region) {
-  const container = () => document.querySelector<HTMLElement>(`[data-region="${region}"]`);
-  focusCurrentRow(container());
+  focusCurrentRow(regionElement(region));
   const settled = document.activeElement;
   requestAnimationFrame(() => {
     const active = document.activeElement;
-    const lost = !active || active === document.body || !active.isConnected;
-    if ((active === settled || lost) && !container()?.contains(active)) focusCurrentRow(container());
+    if ((active === settled || focusIsLost()) && !regionElement(region)?.contains(active)) focusCurrentRow(regionElement(region));
   });
 }
 
-/** Opens a perspective and puts focus in it (its sidebar if it has one), as the number keys do. */
+/** Puts focus in a perspective: in its sidebar if it has one. */
+const focusPerspective = (perspective: Perspective) => focusRegion(hasSidebar(perspective) ? 'sidebar' : 'outline');
+
+/** Opens a perspective and puts focus in it, as the number keys do. */
 function switchTo(perspective: Perspective) {
   // Render the new perspective now, so the focus below lands on its rows
   // rather than on the old perspective's, which are about to disappear.
   flushSync(() => goToPerspective(perspective));
-  focusRegion(hasSidebar(perspective) ? 'sidebar' : 'outline');
+  focusPerspective(perspective);
 }
 
 /**
@@ -56,27 +68,48 @@ export function Shell() {
   const place = usePlace();
   const [capturing, setCapturing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Where focus was before capturing, to return to afterwards; null while not capturing.
-  const returnTo = useRef<Element | null>(null);
+  // The region focus was last in when something opened over the perspective, to go back to once it closes.
+  const returnTo = useRef<Region | null>(null);
+
+  // Layout effects, so that a key pressed as soon as the app appears is neither lost nor given to the header's buttons.
+
+  // Focus starts in the perspective, and comes back to it when Back or Forward takes away what had focus.
+  useLayoutEffect(() => {
+    if (focusIsLost()) focusPerspective(place.perspective);
+  }, [place.perspective]);
+
+  function rememberRegion() {
+    returnTo.current = focusedRegion() ?? returnTo.current;
+  }
+
+  /** Goes back to the region's current row rather than the element that had focus, which may have gone meanwhile. */
+  function returnFocus() {
+    if (returnTo.current && regionElement(returnTo.current)) focusRegion(returnTo.current);
+    else focusPerspective(place.perspective);
+  }
 
   function startCapture() {
-    // Already open (the button keeps focus in the box): keep the original place to return to.
-    if (returnTo.current) return;
-    returnTo.current = document.activeElement ?? document.body;
+    rememberRegion();
     setCapturing(true);
   }
 
   /** Closes the capture box, putting focus back where it was unless the user has already moved it elsewhere. */
   function endCapture(focusMoved: boolean) {
     flushSync(() => setCapturing(false));
-    const previous = returnTo.current;
-    returnTo.current = null;
-    if (focusMoved) return;
-    if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) previous.focus();
-    else focusRegion(hasSidebar(place.perspective) ? 'sidebar' : 'outline');
+    if (!focusMoved) returnFocus();
   }
 
-  useEffect(() => {
+  function openSettings() {
+    rememberRegion();
+    setSettingsOpen(true);
+  }
+
+  function closeSettings() {
+    flushSync(() => setSettingsOpen(false));
+    returnFocus();
+  }
+
+  useLayoutEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (isTyping(event) || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === 'c') {
@@ -86,7 +119,7 @@ export function Shell() {
       }
       if (event.key === ',') {
         event.preventDefault();
-        setSettingsOpen(true);
+        openSettings();
         return;
       }
       const perspective = perspectives.find((p) => p.key === event.key);
@@ -100,7 +133,7 @@ export function Shell() {
       const target = event.target as Element;
       const region = target.closest<HTMLElement>('[data-region]');
       const focusable = target.closest('input, textarea, select, button, a, [tabindex]');
-      if (!region || (focusable && !focusable.hasAttribute('data-roving'))) return;
+      if (!region || (focusable && focusable !== region && !focusable.hasAttribute('data-roving'))) return;
       event.preventDefault();
       focusCurrentRow(region);
     }
@@ -136,7 +169,7 @@ export function Shell() {
           aria-keyshortcuts=","
           // Keeps focus where it is, so closing the dialog returns there.
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setSettingsOpen(true)}
+          onClick={openSettings}
         >
           Settings
         </button>
@@ -165,7 +198,7 @@ export function Shell() {
             )}
           </div>
           {capturing && <CaptureBox onClose={endCapture} />}
-          {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+          {settingsOpen && <SettingsDialog onClose={closeSettings} />}
         </TagsProvider>
       </OrganisationProvider>
     </div>
@@ -198,7 +231,7 @@ function PerspectiveNav({
   }
 
   return (
-    <nav aria-label="Perspectives" data-region="perspectives">
+    <nav aria-label="Perspectives" data-region="perspectives" tabIndex={-1}>
       <ul ref={roving.ref} onKeyDown={onKeyDown} {...roving.handlers}>
         {perspectives.map((perspective) => (
           <li key={perspective.id}>
