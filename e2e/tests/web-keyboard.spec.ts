@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { Visibility } from '@salamifocus/domain';
 import { SimulatedDevice } from '../support/device.ts';
 import { password } from '../support/env.ts';
 import { server } from '../support/server.ts';
@@ -26,6 +27,146 @@ async function signInByKeyboard(page: Page, path = '/') {
 async function emptyInbox(phone: SimulatedDevice) {
   for (const task of await server.inbox()) await phone.deleteTask(task.id);
 }
+
+test('a capture is processed, planned, reorganised, flagged and completed without the mouse', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  await emptyInbox(phone);
+  const home = `Household (${run})`;
+  const { folderId } = await phone.createFolder(home, { position: 'a8v' });
+  const kitchen = `Kitchen repainted (${run})`;
+  const { projectId } = await phone.createProject(kitchen, { folderId });
+  await phone.createProject(`Study tidied (${run})`, { folderId, position: 'a1' });
+  const { tagId: errands } = await phone.createTag(`@Hardware shop (${run})`, { position: 'a8v' });
+  const { tagId: indoors } = await phone.createTag(`@Indoors (${run})`, { position: 'a8w' });
+  const walls = `Paint the walls (${run})`;
+  const { taskId: wallsId } = await phone.createTask(projectId, walls);
+  await phone.tagTask(wallsId, indoors);
+  const heading = (name: string) => outline(page).getByRole('heading', { level: 2, name });
+
+  await signInByKeyboard(page);
+  await expect(outline(page).locator('.outline')).toBeFocused();
+
+  // Choose the folder Personal shows, by typing its name.
+  await press(page, ',');
+  await expect(page.getByLabel('Personal folder')).toBeFocused();
+  await page.keyboard.type(home);
+  await press(page, 'Escape');
+  await expect.poll(async () => (await server.settings()).folders.personal).toBe(folderId);
+
+  // Capture two items from another perspective, then go to the Inbox to process them.
+  await press(page, '7', 'c');
+  const paint = `Buy paint (${run})`;
+  const colour = `Choose a colour (${run})`;
+  for (const title of ['paint', `Choose a colour (${run})`]) {
+    await page.keyboard.type(title);
+    await press(page, 'Enter');
+  }
+  await press(page, 'Escape');
+  await expect(heading('Forecast')).toBeVisible();
+  await press(page, '1');
+  await expect(row(page, 'paint')).toBeFocused();
+
+  // Reword the first, then Tab on to its project, tags and defer date.
+  await press(page, 'Enter', 'ControlOrMeta+a');
+  await page.keyboard.type(paint);
+  await press(page, 'Tab');
+  await page.keyboard.type(`kitchen repainted (${run})`);
+  await press(page, 'Enter', 'Tab');
+  await page.keyboard.type(`hardware shop (${run})`);
+  await press(page, 'Enter', 'Tab');
+  await expect(page.getByLabel('Defer until')).toBeFocused();
+  await page.keyboard.type('1 week');
+  await press(page, 'Enter');
+
+  // It leaves the Inbox, and the other item is ready to be processed. Once it goes too, the empty Inbox keeps focus.
+  await expect(row(page, paint)).toHaveCount(0);
+  await expect(row(page, colour)).toBeFocused();
+  await press(page, 'p');
+  await page.keyboard.type(`kitchen repainted (${run})`);
+  await press(page, 'Enter', 'Tab');
+  await page.keyboard.type(`indoors (${run})`);
+  await press(page, 'Enter', 'Enter');
+  await expect(row(page, colour)).toHaveCount(0);
+  await expect(outline(page).locator('.outline')).toBeFocused();
+
+  // In Projects, go from region to region: the navigation, the sidebar, then the outline.
+  await press(page, 'Shift+Tab');
+  await expect(perspective(page, 'Inbox')).toBeFocused();
+  await press(page, 'ArrowDown');
+  await expect(perspective(page, 'Projects')).toBeFocused();
+  await press(page, 'Enter');
+  await expect(page.getByRole('tree', { name: 'Folders and projects' }).locator(':focus')).toHaveCount(1);
+  await press(page, 'Home');
+  // Other tests share the sidebar, so go down it until the project is reached.
+  while (!(await sidebarItem(page, kitchen).evaluate((item) => item === document.activeElement))) await press(page, 'ArrowDown');
+  await expect.poll(() => shownOutline(page, kitchen)).toEqual(['Paint the walls', 'Buy paint', 'Choose a colour']);
+  await expect(row(page, paint)).toContainText('Deferred until');
+  await press(page, 'Tab');
+  await expect(outline(page).getByRole('heading', { name: kitchen })).toBeFocused();
+
+  // Buying the paint and choosing its colour both come before painting. Choosing is then put beneath buying.
+  await press(page, 'ArrowDown', 'ArrowDown', ']');
+  await press(page, 'ArrowDown', ']');
+  await expect.poll(() => shownOutline(page, kitchen)).toEqual(['Paint the walls', '  Buy paint', '  Choose a colour']);
+  await press(page, ']');
+  await expect.poll(() => shownOutline(page, kitchen)).toEqual(['Paint the walls', '  Buy paint', '    Choose a colour']);
+  await expect(row(page, colour)).toBeFocused();
+  await press(page, '[');
+  const planned = ['Paint the walls', '  Buy paint', '  Choose a colour'];
+  await expect.poll(() => shownOutline(page, kitchen)).toEqual(planned);
+  await expect(row(page, walls)).toContainText('Blocked');
+
+  // Flag it, and find it in Flagged, where the deferred and blocked tasks are not.
+  await press(page, 'f');
+  await expect(page.getByRole('button', { name: `Flag ${colour}` })).toHaveAttribute('aria-pressed', 'true');
+  await press(page, '6');
+  await expect(heading('Flagged')).toBeVisible();
+  await expect(row(page, colour)).toBeVisible();
+  await expect(row(page, paint)).toHaveCount(0);
+
+  // In Personal it is the only thing to do. Completing it empties its group and the sidebar, and focus stays put.
+  await press(page, '4');
+  await expect(heading('Personal')).toBeVisible();
+  await expect(sidebarItem(page, `@Indoors (${run})`)).toBeFocused();
+  await expect(outline(page).locator('li.task-row')).toHaveCount(1);
+  await press(page, 'Tab', 'ArrowDown');
+  await expect(row(page, colour)).toBeFocused();
+  await press(page, 'Space');
+  await expect(outline(page).locator('li.task-row')).toHaveCount(0);
+  await expect(outline(page).locator('.outline')).toBeFocused();
+  await press(page, 'Shift+Tab');
+  await expect(page.getByRole('tree', { name: 'Tags with available tasks' })).toBeFocused();
+
+  // Buy the paint today after all: clear its defer date, and it can be done. That leaves the walls to paint.
+  await press(page, '2');
+  await expect.poll(() => shownOutline(page, kitchen)).toEqual(['Paint the walls', '  Buy paint']);
+  await press(page, 'Tab');
+  await expect(outline(page).getByRole('heading', { name: kitchen })).toBeFocused();
+  await press(page, 'ArrowDown', 'ArrowDown');
+  await expect(row(page, paint)).toBeFocused();
+  await press(page, 'Enter', 'Tab', 'Tab', 'Tab');
+  await expect(page.getByLabel('Defer until')).toBeFocused();
+  await press(page, 'ControlOrMeta+a', 'Backspace', 'Enter');
+  await expect(row(page, paint)).not.toContainText('Deferred until');
+  await press(page, '4');
+  await expect(sidebarItem(page, `@Hardware shop (${run})`)).toBeFocused();
+  await press(page, 'Tab', 'ArrowDown');
+  await expect(row(page, paint)).toBeFocused();
+  await press(page, 'Space');
+  await expect(row(page, walls)).toBeFocused();
+  await press(page, 'Space');
+  await expect(outline(page).locator('li.task-row')).toHaveCount(0);
+
+  await expect(page.getByRole('status').first()).toContainText('All changes uploaded');
+  const captured = (await server.projects([projectId], Visibility.everything))[0]!.tasks;
+  expect(captured.map((t) => [t.title, t.depth, t.completedAt !== null])).toEqual([
+    [walls, 1, true],
+    [paint, 2, true],
+    [colour, 2, true],
+  ]);
+  const bought = await server.task(captured[1]!.id);
+  expect([bought?.capture?.text, bought?.tags.map((t) => t.id), bought?.deferUntil]).toEqual(['paint', [errands], null]);
+});
 
 test('focus starts in the perspective, and stays in the app through reloading, Back and Forward', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
