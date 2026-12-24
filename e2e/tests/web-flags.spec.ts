@@ -122,3 +122,30 @@ test('Flagged lists available flagged tasks with their project and tags; deferri
   const flaggedByServer = (await server.flagged()).map((t) => t.title).filter((t) => t.endsWith(suffix));
   expect(flaggedByServer).toEqual([`Print handouts ${suffix}`]);
 });
+
+test('with the mouse, another task can be flagged or completed while one is being edited', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { projectId } = await phone.createProject(`Shed cleared (${run})`, { position: 'a7v' });
+  const titles = ['Sort the paint tins', 'Sharpen the shears', 'Sweep the floor'].map((title) => `${title} ${run}`);
+  const ids: string[] = [];
+  for (const [i, title] of titles.entries()) ids.push((await phone.createTask(projectId, title, `a${i}`)).taskId);
+  const [paint, shears, floor] = titles as [string, string, string];
+  await openProject(page, projectId);
+
+  // Closing the editor moves the rows below it up before the mouse button is released.
+  await page.getByRole('button', { name: paint, exact: true }).click();
+  await expect(page.getByLabel('Title')).toBeFocused();
+  await flag(page, floor).click();
+  await expect(page.getByLabel('Title')).toBeHidden();
+  await expect(flag(page, floor)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await server.task(ids[2]!))?.flagged).toBe(true);
+  await flag(page, floor).click();
+  await expect(flag(page, floor)).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('button', { name: paint, exact: true }).click();
+  await expect(page.getByLabel('Title')).toBeFocused();
+  await page.getByRole('button', { name: `Complete ${shears}` }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: shears })).toHaveCount(0);
+  await expect.poll(async () => (await server.task(ids[1]!))?.completedAt).not.toBeNull();
+  expect((await server.history(ids[2]!)).map((e) => e.operation).filter((name) => name.includes('flag'))).toEqual(['flag_task', 'unflag_task']);
+});

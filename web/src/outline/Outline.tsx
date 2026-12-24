@@ -165,6 +165,7 @@ export function Outline({
       }),
   );
   const [editing, setEditing] = useState<Editing | null>(null);
+  const actedOnPress = useRef(false);
   // Something to agree to before an action goes ahead, asked on the row it is about.
   const [asking, setAsking] = useState<{ rowKey: string; question: Question } | null>(null);
   const focused = rows[current.index] ?? null;
@@ -272,9 +273,22 @@ export function Outline({
    * waits until the editor's own blur handling has finished, so that does not undo it.
    */
   function actOnPress(event: MouseEvent, key: string, action: () => void) {
-    if (!editing || event.button !== 0 || (editing.mode === 'task' && editing.rowKey === key)) return;
-    setTimeout(action);
+    actedOnPress.current = editing !== null && event.button === 0 && !(editing.mode === 'task' && editing.rowKey === key);
+    if (actedOnPress.current) setTimeout(action);
   }
+
+  /** Mouse handlers for a button on a row that toggles something, so must act only once if a click follows the press. */
+  const toggleOnClick = (key: string, action: () => void) => ({
+    onMouseDown(event: MouseEvent) {
+      event.stopPropagation();
+      actOnPress(event, key, action);
+    },
+    onClick(event: MouseEvent) {
+      event.stopPropagation();
+      if (!actedOnPress.current) action();
+      actedOnPress.current = false;
+    },
+  });
 
   async function finishDraft(title: string | null, keepGoing: boolean) {
     if (editing?.mode !== 'draft') return;
@@ -461,10 +475,7 @@ export function Outline({
                   tabIndex={-1}
                   className={completed ? 'check done' : dropped ? 'check dropped' : 'check'}
                   aria-label={completed ? `Mark ${task.title} unfinished` : dropped ? `Restore ${task.title}` : `Complete ${task.title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void toggleCompletion(key, task);
-                  }}
+                  {...toggleOnClick(key, () => void toggleCompletion(key, task))}
                 />
                 {editing?.mode === 'task' && editing.rowKey === key ? (
                   <TaskEditor task={{ ...task, tagIds }} tags={tags} startIn={editing.startIn} onClose={() => setEditing(null)} />
@@ -533,10 +544,7 @@ export function Outline({
                       aria-pressed={Boolean(task.flagged)}
                       aria-keyshortcuts="F"
                       title={task.flagged ? 'Flagged (F)' : 'Flag (F)'}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void toggleFlag(task);
-                      }}
+                      {...toggleOnClick(key, () => void toggleFlag(task))}
                     />
                   </>
                 )}
