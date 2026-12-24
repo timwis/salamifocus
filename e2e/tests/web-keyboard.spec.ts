@@ -23,6 +23,16 @@ async function signInByKeyboard(page: Page, path = '/') {
   await expect(page.getByRole('navigation', { name: 'Perspectives' })).toBeVisible();
 }
 
+/** The outline's task titles, children indented beneath their parents, without this run's suffix. */
+const shownTasks = (page: Page) =>
+  outline(page)
+    .locator('li.task-row')
+    .evaluateAll(
+      (rows, suffix) =>
+        rows.map((row) => `${'  '.repeat(Number(row.getAttribute('aria-level') ?? 1) - 1)}${row.querySelector('.task-title')?.textContent}`.replace(suffix, '')),
+      ` (${run})`,
+    );
+
 async function emptyInbox(phone: SimulatedDevice) {
   for (const task of await server.inbox()) await phone.deleteTask(task.id);
 }
@@ -162,4 +172,34 @@ test('when what is being named or added to disappears, focus goes to the next ro
   await expect(row(page, `Wind the yarn (${run})`)).toBeFocused();
   await press(page, 'Shift+Tab');
   await expect(sidebarItem(page, knitting)).toBeFocused();
+});
+
+test('moves pressed in quick succession each count, in the outline and the sidebar', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { folderId } = await phone.createFolder(`Bakery (${run})`, { position: 'a7z' });
+  const { projectId } = await phone.createProject(`Sourdough perfected (${run})`, { folderId, position: 'a0' });
+  await phone.createProject(`Oven repaired (${run})`, { folderId, position: 'a1' });
+  await phone.createProject(`Stall booked (${run})`, { folderId, position: 'a2' });
+  for (const [i, title] of ['Feed the starter', 'Weigh the flour', 'Mix the dough', 'Shape the loaves', 'Heat the oven'].entries()) {
+    await phone.createTask(projectId, `${title} (${run})`, `a${i}`);
+  }
+  await signInByKeyboard(page, `/projects/${projectId}`);
+  await expect(row(page, `Heat the oven (${run})`)).toBeVisible();
+  await press(page, 'Tab', 'ArrowDown');
+  await expect(row(page, `Feed the starter (${run})`)).toBeFocused();
+
+  await press(page, 'Alt+ArrowDown', 'Alt+ArrowDown', 'Alt+ArrowDown');
+  await expect.poll(() => shownTasks(page)).toEqual(['Weigh the flour', 'Mix the dough', 'Shape the loaves', 'Feed the starter', 'Heat the oven']);
+  await expect(row(page, `Feed the starter (${run})`)).toBeFocused();
+  await press(page, 'Alt+ArrowUp', 'Alt+ArrowUp', 'Alt+ArrowRight');
+  const nested = ['Weigh the flour', '  Feed the starter', 'Mix the dough', 'Shape the loaves', 'Heat the oven'];
+  await expect.poll(() => shownTasks(page)).toEqual(nested);
+  await expect.poll(async () => (await server.projects([projectId]))[0]?.tasks.map((t) => `${'  '.repeat(t.depth - 1)}${t.title.replace(` (${run})`, '')}`)).toEqual(nested);
+
+  await press(page, 'Shift+Tab');
+  await expect(sidebarItem(page, `Sourdough perfected (${run})`)).toBeFocused();
+  await press(page, 'Alt+ArrowDown', 'Alt+ArrowDown');
+  const projects = () => page.getByRole('treeitem', { name: new RegExp(`(perfected|repaired|booked) \\(${run}\\)$`) }).allTextContents();
+  await expect.poll(projects).toEqual([`Oven repaired (${run})`, `Stall booked (${run})`, `Sourdough perfected (${run})`]);
+  await expect(sidebarItem(page, `Sourdough perfected (${run})`)).toBeFocused();
 });

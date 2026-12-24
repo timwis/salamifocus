@@ -2,6 +2,7 @@ import { nameProblem, normaliseName, positionAt } from '@salamifocus/domain';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import type { Question } from '../lifecycle.ts';
+import { directionOf, useMoves, type Direction } from '../moves.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 
 /** An item in a sidebar tree. Items with `children` can hold other items. */
@@ -210,29 +211,35 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     if (props.rename) setEditing({ mode: 'rename', id: node.id });
   }
 
-  function reorder(row: Row<N>, by: -1 | 1) {
+  /** Moves an item, with everything in it. */
+  function step(id: string, direction: Direction): Promise<void> | null {
+    const row = rows.find((r) => r.node.id === id);
+    if (!row || !props.move) return null;
+    if (direction === 'in') {
+      const above = shown(row.siblings.slice(0, row.index)).at(-1);
+      if (!above || !canContain(above)) return null;
+      const children = childrenOf(above);
+      setCollapsed(above.id, false);
+      return props.move(row.node, above.id, positionAt(children, children.length));
+    }
+    if (direction === 'out') {
+      const parent = rows.find((r) => r.node.id === row.parentId);
+      if (!parent) return null;
+      const others = parent.siblings.filter((s) => s.id !== id);
+      return props.move(row.node, parent.parentId, positionAt(others, parent.index + 1));
+    }
     // Past the next item in view, wherever hidden ones lie.
     const inView = shown(row.siblings);
-    const neighbour = inView[inView.findIndex((s) => s.id === row.node.id) + by];
-    if (!neighbour) return;
-    const others = row.siblings.filter((s) => s.id !== row.node.id);
-    void props.move?.(row.node, row.parentId, positionAt(others, others.indexOf(neighbour) + (by === 1 ? 1 : 0)));
+    const neighbour = inView[inView.indexOf(row.node) + (direction === 'up' ? -1 : 1)];
+    if (!neighbour) return null;
+    const others = row.siblings.filter((s) => s.id !== id);
+    return props.move(row.node, row.parentId, positionAt(others, others.indexOf(neighbour) + (direction === 'down' ? 1 : 0)));
   }
 
-  function moveIntoItemAbove(row: Row<N>) {
-    const above = shown(row.siblings.slice(0, row.index)).at(-1);
-    if (!above || !canContain(above)) return;
-    const children = childrenOf(above);
-    setCollapsed(above.id, false);
-    void props.move?.(row.node, above.id, positionAt(children, children.length));
-  }
-
-  function moveOutOfParent(row: Row<N>) {
-    const parent = rows.find((r) => r.node.id === row.parentId);
-    if (!parent) return;
-    const others = parent.siblings.filter((s) => s.id !== row.node.id);
-    void props.move?.(row.node, parent.parentId, positionAt(others, parent.index + 1));
-  }
+  const move = useMoves((id) => {
+    const row = rows.find((r) => r.node.id === id);
+    return row ? `${row.parentId}/${row.node.position}` : null;
+  }, step);
 
   function onKeyDown(event: KeyboardEvent) {
     if (isTyping(event)) return;
@@ -248,13 +255,9 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
     // A held key must not, say, delete one item after another.
     if (action) return handled(), void (event.repeat || act(focused.node.id, action.run(focused.node)));
 
-    if (altKey) {
-      if (key === 'ArrowUp') return handled(), reorder(focused, -1);
-      if (key === 'ArrowDown') return handled(), reorder(focused, 1);
-      if (key === 'ArrowRight') return handled(), moveIntoItemAbove(focused);
-      if (key === 'ArrowLeft') return handled(), moveOutOfParent(focused);
-      return;
-    }
+    const direction = directionOf(event);
+    if (direction) return handled(), move(focused.node.id, direction, event.repeat);
+    if (altKey) return;
     const how = shiftKey ? 'extend' : ctrlKey || metaKey ? 'focus' : 'select';
     switch (key) {
       case 'ArrowDown':

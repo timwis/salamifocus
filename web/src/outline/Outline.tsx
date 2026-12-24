@@ -18,6 +18,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import { useNow } from '../clock.ts';
 import { isTyping, useCurrentRow, useRovingFocus } from '../focus.ts';
 import { complete, drop, finishProject, remove, removeProject, reopen, type Question } from '../lifecycle.ts';
+import { directionOf, useMoves, type Direction } from '../moves.ts';
 import { PROMPT, Prompt } from '../Prompt.tsx';
 import { taskUnavailability, type TaskState } from '../queries.ts';
 import { stopPlayback, togglePlayback, transcriptState, usePlayback, useVoiceRecordings, type VoiceRecording } from '../recordings.ts';
@@ -292,49 +293,47 @@ export function Outline({
     await createTask(id, projectId, title, position, tagId ? [tagId] : [], editing.parentId);
   }
 
-  /** The current task, where its group has an order and hierarchy that can be changed. */
-  function movable() {
-    return focused?.kind === 'task' && focused.group.ordered ? focused : null;
+  /** The group a task can be moved in: one with an order and hierarchy that can be changed. A task is in at most one. */
+  const orderedGroupOf = (taskId: string) => groups.find((g) => g.ordered && g.tasks.some((t) => t.id === taskId));
+
+  /** Moves a task, with its children, within its group. */
+  function step(taskId: string, direction: Direction): Promise<void> | null {
+    const group = orderedGroupOf(taskId);
+    const task = group?.tasks.find((t) => t.id === taskId);
+    if (!group || !task) return null;
+    const siblings = siblingsOf(group, parentOf(task));
+    const index = siblings.indexOf(task);
+    if (direction === 'in') {
+      // It becomes the last prerequisite of the sibling above it.
+      const above = siblings[index - 1];
+      if (!above || isClosed(above)) return null;
+      const children = childrenOf(group, above);
+      return nestTask(taskId, above.id, positionAt(children, children.length));
+    }
+    if (direction === 'out') {
+      // It goes just after the parent it leaves.
+      const parent = group.tasks.find((t) => t.id === parentOf(task));
+      if (!parent) return null;
+      const beside = siblingsOf(group, parentOf(parent));
+      return nestTask(taskId, parentOf(parent), positionAt(beside, beside.indexOf(parent) + 1));
+    }
+    const target = index + (direction === 'up' ? -1 : 1);
+    if (target < 0 || target >= siblings.length) return null;
+    return reorderTask(taskId, positionAt(siblings.filter((t) => t !== task), target));
   }
 
-  /** Moves the current task, with its children, up or down among its siblings; it never crosses into another group. */
-  function reorder(by: -1 | 1) {
-    const row = movable();
-    if (!row) return;
-    const siblings = siblingsOf(row.group, parentOf(row.task));
-    const target = siblings.findIndex((t) => t.id === row.task.id) + by;
-    if (target < 0 || target >= siblings.length) return;
-    void reorderTask(row.task.id, positionAt(siblings.filter((t) => t.id !== row.task.id), target));
-  }
-
-  /** Makes the current task the last prerequisite of the sibling above it. */
-  function indent() {
-    const row = movable();
-    if (!row) return;
-    const siblings = siblingsOf(row.group, parentOf(row.task));
-    const above = siblings[siblings.findIndex((t) => t.id === row.task.id) - 1];
-    if (!above || isClosed(above)) return;
-    const children = childrenOf(row.group, above);
-    void nestTask(row.task.id, above.id, positionAt(children, children.length));
-  }
-
-  /** Moves the current task out of its parent, to just after it. */
-  function outdent() {
-    const row = movable();
-    const parent = row && row.group.tasks.find((t) => t.id === parentOf(row.task));
-    if (!row || !parent) return;
-    const siblings = siblingsOf(row.group, parentOf(parent));
-    void nestTask(row.task.id, parentOf(parent), positionAt(siblings, siblings.indexOf(parent) + 1));
-  }
+  const move = useMoves((taskId) => {
+    const task = orderedGroupOf(taskId)?.tasks.find((t) => t.id === taskId);
+    return task ? `${task.projectId}/${parentOf(task)}/${task.position}` : null;
+  }, step);
 
   function onKeyDown(event: KeyboardEvent) {
     if (isTyping(event)) return;
     const handled = () => event.preventDefault();
-    if (event.altKey && !event.ctrlKey && !event.metaKey) {
-      if (event.key === 'ArrowUp') return handled(), reorder(-1);
-      if (event.key === 'ArrowDown') return handled(), reorder(1);
-      if (event.key === 'ArrowRight') return handled(), indent();
-      if (event.key === 'ArrowLeft') return handled(), outdent();
+    const direction = directionOf(event);
+    if (direction) {
+      handled();
+      if (focused?.kind === 'task') move(focused.task.id, direction, event.repeat);
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
