@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OperationName } from '@salamifocus/domain';
 import { SimulatedDevice } from '../support/device.ts';
 import { network, otherNetwork } from '../support/network.ts';
 import { server } from '../support/server.ts';
@@ -86,6 +87,35 @@ test('two desktops that change one task offline keep both changes, or the last w
     await expect(note(desktop, ours)).toHaveAttribute('title', 'Two tins');
     await expect(conflictsButton(desktop)).toHaveCount(0);
   }
+});
+
+test('a change through the API while a desktop is offline is kept, or listed when the desktop replaces it', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const title = `Order the van ${run}`;
+  await phone.capture(title);
+  await signIn(page);
+  await expect(taskRow(page, title)).toBeVisible();
+  const taskId = (await server.inbox()).find((t) => t.title === title)!.id;
+  await network.offline();
+  await expect(status(page)).toContainText('Offline');
+  await writeNote(page, title, 'Ask for a long one');
+  const throughApi = async (name: OperationName, args: object) => {
+    const result = await server.execute({ opId: crypto.randomUUID(), name, args, actor: { type: 'user', id: 'owner' }, source: 'api' });
+    expect(result.outcome).toBe('applied');
+  };
+  await throughApi(OperationName.editTaskNote, { taskId, note: 'Any van will do' });
+  const renamed = `Order the big van ${run}`;
+  await throughApi(OperationName.renameTask, { taskId, title: renamed });
+
+  await network.online();
+  await uploaded(page);
+
+  await expect(note(page, renamed)).toHaveAttribute('title', 'Ask for a long one');
+  await conflictsButton(page).click();
+  await expect(conflictAbout(page, renamed)).toContainText('replaced the one made through api');
+  await conflictAbout(page, renamed).getByRole('button', { name: 'Restore what was replaced' }).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await server.task(taskId))?.note).toBe('Any van will do');
 });
 
 test('two tasks each put beneath the other while apart form no loop, and the move refused is listed', async ({ page, browser }) => {
