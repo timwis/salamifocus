@@ -1,4 +1,4 @@
-import type { ActionableSidebar, Actor, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
+import type { ActionableSidebar, Actor, ChangeView, FolderScope, ProjectStatus, RepeatMode, TagNode, Unavailable } from '@salamifocus/domain';
 
 import type { Row } from './mutations.ts';
 
@@ -19,6 +19,12 @@ export interface OperationRequest {
    * that this shows it had not seen raises a conflict. Left out, nothing is checked.
    */
   seen?: Readonly<Record<string, Row>>;
+  /**
+   * Given for something a device has already shown the user as done, with what it changed. Refusing it takes that back
+   * without anyone having waited for the answer, so a refusal raises a conflict. Left out, the caller acts on the
+   * result itself.
+   */
+  attempted?: ChangeView[];
   /** The raw submission to keep alongside the outcome. Defaults to `args`. */
   submitted?: unknown;
   /** Set by an adapter that already knows the submission cannot be applied. */

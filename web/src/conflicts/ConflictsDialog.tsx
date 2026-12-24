@@ -68,7 +68,7 @@ export function ConflictsDialog({ onHistory, onClose }: { onHistory: (itemId: st
                     <button type="button" onClick={() => void dismissConflict(conflict)}>
                       Dismiss
                     </button>
-                    {conflict.entity !== 'setting' && (
+                    {names[conflict.entityId] !== undefined && (
                       <button type="button" onClick={() => onHistory(conflict.entityId)}>
                         History
                       </button>

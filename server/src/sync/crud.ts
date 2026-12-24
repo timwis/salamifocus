@@ -1,5 +1,17 @@
-import { FolderScope, normaliseName, normaliseNote, normaliseTitle, OperationName, peopleTagColumn, ProjectStatus, scopeFolderColumn, settingsId } from '@salamifocus/domain';
-import type { Row } from '../application/mutations.ts';
+import {
+  FolderScope,
+  normaliseName,
+  normaliseNote,
+  normaliseTitle,
+  OperationName,
+  peopleTagColumn,
+  ProjectStatus,
+  scopeFolderColumn,
+  settingsId,
+  type ChangeView,
+} from '@salamifocus/domain';
+import { isUuid } from '../application/arguments.ts';
+import { tables, type Row } from '../application/mutations.ts';
 
 /** One row change from a PowerSync client's upload queue, as the clients send it. */
 export interface CrudEntry {
@@ -19,6 +31,8 @@ export interface SubmittedOperation {
   args: unknown;
   /** What each row held on the client before the operation, as far as it says, by id. */
   seen: Record<string, Row>;
+  /** What it changed on the client, leaving out what followed from that elsewhere. */
+  attempted: ChangeView[];
   submitted: CrudEntry[];
   invalid?: { code: string; reason: string };
 }
@@ -42,7 +56,7 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
   }
 
   return groups.map(({ opId, name, performedAt, entries: group }) => {
-    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, seen: seenIn(group), submitted: group };
+    const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, seen: seenIn(group), attempted: attemptedIn(group), submitted: group };
     if (opId === null || name === null) {
       return { ...base, args: null, invalid: { code: 'missing_metadata', reason: 'The change was not tagged with an operation.' } };
     }
@@ -59,6 +73,20 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
 
 function seenIn(entries: CrudEntry[]): Record<string, Row> {
   return Object.fromEntries(entries.flatMap(({ id, old }) => (old && typeof old === 'object' ? [[id, asKept(old)]] : [])));
+}
+
+const items = ['task', 'project', 'folder', 'tag', 'setting', 'task_tag'];
+
+/** The row an operation is about, which comes first, with any tags given to a new task. */
+function attemptedIn(entries: CrudEntry[]): ChangeView[] {
+  return entries.flatMap(({ op, table, id, data, old }, index): ChangeView[] => {
+    const entity = items.find((name) => tables[name as keyof typeof tables] === table);
+    if (!entity || !isUuid(id) || (index > 0 && !(op === 'PUT' && entity === 'task_tag'))) return [];
+    const after = op === 'DELETE' ? null : asKept(data ?? {});
+    const before = op === 'PUT' ? null : asKept(old ?? {});
+    const changed = before && after ? Object.fromEntries(Object.keys(after).map((column) => [column, before[column] ?? null])) : before;
+    return [{ entity, entityId: id, kind: op === 'PUT' ? 'create' : op === 'PATCH' ? 'update' : 'delete', before: changed, after }];
+  });
 }
 
 /** A client's copy of a row, as the server would keep it, for comparing the two. */

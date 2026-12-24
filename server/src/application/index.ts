@@ -32,8 +32,9 @@ import {
   type TagNode,
 } from '@salamifocus/domain';
 import type { Sql } from '../db.ts';
-import { Mutations } from './mutations.ts';
+import { Mutations, type Performed } from './mutations.ts';
 import { findOperation } from './operations.ts';
+import { raiseRefusal } from './conflicts.ts';
 import { Rejection } from './rejection.ts';
 import type {
   ActionableOutline,
@@ -133,8 +134,8 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       const now = clock().toISOString();
       // A client's clock can be ahead, but nothing is performed after it arrives.
       const performedAt = request.performedAt && Date.parse(request.performedAt) < Date.parse(now) ? request.performedAt : now;
-      const performed = { edit: { operation: name, source: request.source ?? null, performedAt }, sessionId: request.sessionId ?? null, seen: request.seen ?? {} };
-      let mutations: Mutations | null = null;
+      const performed: Performed = { edit: { operation: name, source: request.source ?? null, performedAt }, sessionId: request.sessionId ?? null, seen: request.seen ?? {} };
+      let mutations = new Mutations(tx, now, performed);
       let rejection: Rejection | null = null;
       try {
         await tx.savepoint(async (sp) => {
@@ -147,6 +148,9 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       } catch (error) {
         if (!(error instanceof Rejection)) throw error;
         rejection = error;
+        // Nothing the operation did stands, apart from telling the user.
+        mutations = new Mutations(tx, now, performed);
+        await raiseRefusal(mutations, rejection, request.attempted ?? []);
       }
 
       await tx`
@@ -165,9 +169,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
           performed_at: performedAt,
         })}`;
 
-      if (rejection) return { opId, outcome: 'rejected', code: rejection.code, reason: rejection.message, duplicate: false };
-
-      for (const change of (mutations as Mutations | null)?.changes ?? []) {
+      for (const change of mutations.changes) {
         await tx`
           INSERT INTO changes ${tx({
             operation_id: opId,
@@ -178,6 +180,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
             after: change.after ? tx.json(change.after) : null,
           })}`;
       }
+      if (rejection) return { opId, outcome: 'rejected', code: rejection.code, reason: rejection.message, duplicate: false };
       return { opId, outcome: 'applied', duplicate: false };
     }) as Promise<OperationResult>;
   }

@@ -11,6 +11,7 @@ Devices work offline, so two of them can change the same thing without either ha
 **Decision.** Changes to different fields both stand. Where two changes cannot both stand, the server decides which does as it applies them, in the order they reach it, and records a *conflict*: a row in a synced `conflicts` table that says what met what. The desktop lists conflicts until the user has dealt with each one.
 
 1. **Two changes to the same field: the last to reach the server stands.** The conflict holds the value it replaced, so the user can put it back.
+2. **A change the server refuses is listed with the reason.** Two tasks each moved beneath the other would form a loop, so the second move is refused and that task stays where it was. Sync takes the refused change back on the device that made it, which without this would look as if it had never been made.
 
 ## Alternatives considered
 
@@ -22,4 +23,5 @@ Devices work offline, so two of them can change the same thing without either ha
 - To know what a device had not seen, the server compares what the device's copy held with what is there now. The desktop therefore sends the whole row as it was before each change (`trackPrevious: true`), not only the fields it changed. The phone still sends only the changed fields, which is enough for a change to the same field.
 - A value counts as an edit that can be lost only if one of the user's own operations set it (`editsOf` in `domain/src/conflicts.ts`). A transcript that became a title is not one, and neither is an item's place among its siblings.
 - Something that uses the application directly, as the API will, does not say what it had seen, so nothing it overwrites is listed. It can pass `seen` with an operation if it needs that. A device that later overwrites its change does raise a conflict.
+- Only a refusal of something a device has already shown as done is listed. A caller that is waiting for the answer gets the refusal and can act on it.
 - The phone receives conflicts but does not show them.

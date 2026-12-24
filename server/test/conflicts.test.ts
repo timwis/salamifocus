@@ -218,6 +218,84 @@ describe('two devices changing the same project, folder, tag or setting', () => 
   });
 });
 
+describe('moves that would form a loop', () => {
+  const nest = (device: Device, taskId: string, parentId: string, at?: string) =>
+    device(OperationName.nestTask, patch('tasks', taskId, { parent_id: parentId, position: 'a0' }, { parent_id: null, position: 'a0' }), { at });
+
+  it('refuses the second of two tasks each put beneath the other, and lists it', async () => {
+    const projectId = await project();
+    const [sand, paint] = [await task('Sand the walls', { projectId }), await task('Paint the walls', { projectId, position: 'a1' })];
+
+    assert.equal(await nest(desktop, sand, paint), 'applied');
+    assert.equal(await nest(phone, paint, sand, '07:15'), 'would_nest_in_itself');
+
+    const [outline] = await h.application.projects([projectId]);
+    assert.deepEqual(outline?.tasks.map((t) => [t.title, t.depth]), [['Paint the walls', 1], ['Sand the walls', 2]]);
+    assert.deepEqual(await about(sand), []);
+    const [conflict, ...others] = await about(paint);
+    assert.equal(others.length, 0);
+    assert.deepEqual(await worded(conflict!), {
+      name: 'Paint the walls',
+      message: `Moved on the phone (${on('07:15')}), but that could not be done. A task cannot go beneath itself or one of its own prerequisites.`,
+      details: [{ label: 'Beneath', before: 'none', after: 'Sand the walls' }],
+    });
+  });
+
+  it('refuses one of any that arrive at the same moment, however long the loop', async () => {
+    const projectId = await project();
+    const ids = [await task('Sand', { projectId }), await task('Prime', { projectId }), await task('Paint', { projectId })];
+
+    const results = await Promise.all(ids.map((id, i) => nest(i % 2 === 0 ? phone : desktop, id, ids[(i + 1) % ids.length]!)));
+
+    assert.deepEqual(results.sort(), ['applied', 'applied', 'would_nest_in_itself']);
+    assert.deepEqual((await h.application.projects([projectId]))[0]?.tasks.map((t) => t.depth), [1, 2, 3]);
+    assert.equal((await about(...ids)).length, 1);
+  });
+
+  it('does the same for folders and tags', async () => {
+    for (const [table, create, move, key] of [
+      ['folders', OperationName.createFolder, OperationName.moveFolder, 'folderId'],
+      ['tags', OperationName.createTag, OperationName.moveTag, 'tagId'],
+    ] as const) {
+      const [one, two] = [crypto.randomUUID(), crypto.randomUUID()];
+      for (const id of [one, two]) await perform(create, { [key]: id, name: 'Home', position: 'a0' });
+
+      assert.equal(await desktop(move, patch(table, one, { parent_id: two }, { parent_id: null })), 'applied');
+      assert.equal(await phone(move, patch(table, two, { parent_id: one }, { parent_id: null })), 'would_nest_in_itself');
+
+      assert.deepEqual((await about(one, two)).map((c) => [c.kind, c.entityId]), [['refused', two]]);
+    }
+  });
+});
+
+describe('a refused change', () => {
+  it('is listed once, however many times it is sent', async () => {
+    const [projectId, elsewhere] = [await project(), await project('Garden')];
+    const taskId = await task('Buy paint', { projectId });
+    await perform(OperationName.dropProject, { projectId: elsewhere });
+    const metadata = operationMetadata(OperationName.moveTask);
+    const entries = patch('tasks', taskId, { project_id: elsewhere, position: 'a0' }, { project_id: projectId, parent_id: null, position: 'a0' });
+    const token = await api.signIn('android');
+
+    for (const _ of [1, 2]) await api.request('/api/sync/upload', { body: { entries: entries.map((entry) => ({ ...entry, metadata })) }, token });
+
+    const [conflict, ...others] = await about(taskId);
+    assert.equal(others.length, 0);
+    assert.deepEqual((await worded(conflict!)).details, [{ label: 'Project', before: 'Redecorate', after: 'Garden' }]);
+    assert.equal((await h.application.task(taskId))?.projectId, projectId);
+  });
+
+  it('is not listed when whoever asked for it is waiting for the answer, or when it makes no sense', async () => {
+    const earlier = (await h.application.conflicts()).length;
+    const taskId = await task('Buy paint');
+
+    assert.equal((await h.application.execute(request(OperationName.renameTask, { taskId, title: ' ' }))).outcome, 'rejected');
+    assert.equal(await phone(OperationName.renameTask, [{ op: 'PATCH', table: 'nonsense', id: 'nonsense', data: { title: 'x' } }]), 'malformed_operation');
+
+    assert.equal((await h.application.conflicts()).length, earlier);
+  });
+});
+
 describe('dealing with a conflict', () => {
   it('stops listing it, once, whichever device does so', async () => {
     const taskId = await task('Buy paint');

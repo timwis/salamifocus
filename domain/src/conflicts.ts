@@ -1,5 +1,5 @@
 import { describeMoment } from './dates.ts';
-import { describeChanges, type ChangeView, type HistoryDetail } from './history.ts';
+import { describeChanges, summariseOperation, type ChangeView, type HistoryDetail } from './history.ts';
 import { OperationName } from './operations.ts';
 
 // Edits that met something done on another device and could not simply both stand. The server raises a conflict for
@@ -8,6 +8,8 @@ import { OperationName } from './operations.ts';
 export const ConflictKind = {
   /** Two devices changed the same thing. The change that reached the server last stands. */
   overwritten: 'overwritten',
+  /** The server could not apply a change, because of something done elsewhere first. */
+  refused: 'refused',
 } as const;
 
 export type ConflictKind = (typeof ConflictKind)[keyof typeof ConflictKind];
@@ -24,8 +26,10 @@ export interface ConflictDetails {
   edit: ConflictEdit;
   /** What it met from another device. */
   other: ConflictEdit | null;
-  /** What became of the item's values: for something overwritten, from what was lost to what stands. */
+  /** What became of the item's values: from what was replaced to what stands, or from what stands to what was refused. */
   changes: ChangeView[];
+  /** Why a change was refused. */
+  reason?: string;
 }
 
 export interface Conflict {
@@ -78,17 +82,26 @@ export function itemsIn({ entityId, details }: Conflict): string[] {
 export function describeConflict(conflict: Conflict, names: Record<string, string>, now: Date): { name: string; message: string; details: HistoryDetail[] } {
   const { entity, entityId, details } = conflict;
   return {
-    name: entity === 'setting' ? 'Settings' : (names[entityId] ?? 'Something since removed'),
+    name: entity === 'setting' ? 'Settings' : (names[entityId] ?? nameGiven(conflict) ?? 'Something since removed'),
     message: messageOf(conflict, now),
     details: describeChanges({ changes: details.changes, names }, now),
   };
 }
 
+/** What an item that could not be created would have been called. */
+function nameGiven({ entityId, details }: Conflict): string | null {
+  const given = details.changes.find((change) => change.entityId === entityId)?.after;
+  const name = given?.title ?? given?.name;
+  return typeof name === 'string' ? name : null;
+}
+
 function messageOf({ kind, details }: Conflict, now: Date): string {
-  const { edit, other } = details;
+  const { edit, other, reason } = details;
   switch (kind) {
     case ConflictKind.overwritten:
       return `Changed in two places. The change made ${whereAndWhen(edit, now)} replaced the one made ${whereAndWhen(other, now)}.`;
+    case ConflictKind.refused:
+      return `${summariseOperation(edit.operation)} ${whereAndWhen(edit, now)}, but that could not be done. ${reason ?? ''}`.trim();
     default:
       return `Something done ${whereAndWhen(edit, now)} needs checking.`;
   }

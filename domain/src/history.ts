@@ -88,6 +88,9 @@ const summaries: Record<OperationName, string> = {
   [OperationName.resolveConflict]: 'Conflict dealt with',
 };
 
+/** What an operation does, in the past tense and without what it was done to. */
+export const summariseOperation = (operation: string): string => summaries[operation as OperationName] ?? sentence(operation);
+
 /** What an operation did, from the point of view of the item whose history it is in. */
 export function summariseEntry(itemId: string, { operation, changes }: HistoryEntry): string {
   const own = changes.find((change) => change.entityId === itemId);
@@ -95,7 +98,7 @@ export function summariseEntry(itemId: string, { operation, changes }: HistoryEn
   // Completing that one again brings this one back under the same id, with this in its history.
   if (own?.kind === 'delete' && operation === OperationName.reopenTask) return 'Removed, as the one before it was reopened';
   if (!own && operation === OperationName.deleteTag) return 'Tag deleted';
-  return summaries[operation as OperationName] ?? sentence(operation);
+  return summariseOperation(operation);
 }
 
 const clients: Record<string, string> = { web: 'You, on the desktop', android: 'You, on the phone', transcription: 'Automatic transcription' };
