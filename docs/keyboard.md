@@ -38,7 +38,8 @@ Devices that have been apart can change the same thing. Both changes stand where
 
 - **Two changes to the same thing.** The one that reached the server last stands on every device. **Restore what was replaced** puts the other back.
 - **A change that could not be done.** It is listed with what it would have changed and why it was refused: for example, two tasks each moved beneath the other, of which only the first to reach the server is.
-- **Something moved so that it is not lost.** A task added on one device to something completed, dropped or deleted on another goes to the nearest place still open, or to the Inbox if its project has gone.
+- **Something moved so that it is not lost.** A task added on one device to something completed, dropped or deleted on another goes to the nearest place still open, or to the Inbox if its project has gone. If it was deleted, **Undo the deletion** brings that back, with the task in it again.
+- **A change to something deleted.** It stays deleted, with the change kept. **Undo the deletion** brings it back with the change, along with everything else that deletion took.
 
 **Dismiss** leaves everything as it is. Either way the conflict goes from the list, on every device. **History** shows everything that has happened to the item.
 

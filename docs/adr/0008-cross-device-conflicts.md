@@ -13,6 +13,7 @@ Devices work offline, so two of them can change the same thing without either ha
 1. **Two changes to the same field: the last to reach the server stands.** The conflict holds the value it replaced, so the user can put it back.
 2. **A change the server refuses is listed with the reason.** Two tasks each moved beneath the other would form a loop, so the second move is refused and that task stays where it was. Sync takes the refused change back on the device that made it, which without this would look as if it had never been made.
 3. **Work is never finished or deleted by someone who had not seen it.** A task added on one device beneath something that another completed, dropped or deleted lands in the nearest place that is still open: beside what it was put in, further up if that is closed too, or in the Inbox if the project is. It does not matter which reached the server first. Folders, projects and tags put inside a deleted folder or tag likewise go to the nearest one left. Each is listed with where it was put and what became of that.
+4. **A change to something deleted: the deletion stands, and the change is kept on the deleted item.** This holds whichever reached the server first. The conflict offers to undo the deletion, which brings back everything that deletion took, with the change. A tag put on a task after the tag was deleted is held in the conflict instead, since a deleted tag is on no tasks, and is put back in the same way.
 
 ## Alternatives considered
 
@@ -26,4 +27,6 @@ Devices work offline, so two of them can change the same thing without either ha
 - Something that uses the application directly, as the API will, does not say what it had seen, so nothing it overwrites is listed. It can pass `seen` with an operation if it needs that. A device that later overwrites its change does raise a conflict.
 - Only a refusal of something a device has already shown as done is listed. A caller that is waiting for the answer gets the refusal and can act on it.
 - An operation that finishes or deletes something says which unfinished tasks its device knew were inside. Completing and deleting write a row for each, which is enough; dropping writes only its own row, so the desktop puts their ids in the operation's metadata (`beneath`). Something that uses the application directly and leaves this out takes everything along, as before.
+- Undoing a deletion (`undo_deletion`) works from the change records of the operation that deleted the item. Each thing goes back where it was, or to the nearest place left, which is listed as in 3. So far it is offered only for conflicts.
+- One gap is left. A tag put on a task on one device, before the task is deleted by another that did not know of it, is not listed, because a device does not say which tags it saw on what it deletes. The tag stays on the deleted task and comes back with it.
 - The phone receives conflicts but does not show them.

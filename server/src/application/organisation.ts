@@ -5,6 +5,7 @@ import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { beneathOf } from './recurrence.ts';
 import { Rejection } from './rejection.ts';
+import { editDeleted } from './undeletion.ts';
 
 export function checkName(name: string): string {
   const problem = nameProblem(name);
@@ -157,7 +158,7 @@ export const deleteFolder: OperationDefinition<DeleteFolderArgs> = {
     for (const column of Object.values(scopeFolderColumn)) {
       if (settings?.[column] === folderId) await mutations.update('setting', settingsId, { [column]: null });
     }
-    await mutations.update('folder', folderId, { deleted_at: deletedAt });
+    await mutations.markDeleted('folder', folder, deletedAt);
   },
 };
 
@@ -316,7 +317,8 @@ export const completeProject: OperationDefinition<CompleteProjectArgs> = {
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
-    if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
+    if (project.completed_at !== null || project.dropped_at !== null) return;
+    if (project.deleted_at !== null) return editDeleted(mutations, 'project', project, { completed_at: completedAt });
     await keepUnseen(mutations, { entity: 'project', row: project, end: 'completed_at', at: completedAt }, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
     for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
@@ -344,7 +346,8 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
     await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
-    if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
+    if (project.completed_at !== null || project.dropped_at !== null) return;
+    if (project.deleted_at !== null) return editDeleted(mutations, 'project', project, { dropped_at: droppedAt });
     await keepUnseen(mutations, { entity: 'project', row: project, end: 'dropped_at', at: droppedAt }, beneath);
     await mutations.update('project', projectId, { dropped_at: droppedAt });
   },
@@ -357,6 +360,8 @@ export const reopenProject: OperationDefinition<ProjectArgs> = {
     return { projectId: args.uuid(args.record(input), 'projectId') };
   },
   async apply(mutations, { projectId }) {
+    const project = await mutations.read('project', projectId);
+    if (project && project.deleted_at !== null) return editDeleted(mutations, 'project', project, { completed_at: null, dropped_at: null });
     await mutations.update('project', projectId, { completed_at: null, dropped_at: null });
   },
 };
@@ -385,9 +390,9 @@ export const deleteProject: OperationDefinition<DeleteProjectArgs> = {
     if (project.deleted_at !== null) return;
     await keepUnseen(mutations, { entity: 'project', row: project, end: 'deleted_at', at: deletedAt }, beneath);
     for (const t of await mutations.list('task', { column: 'project_id', value: projectId })) {
-      if (t.deleted_at === null) await mutations.update('task', t.id as string, { deleted_at: deletedAt });
+      if (t.deleted_at === null) await mutations.markDeleted('task', t, deletedAt);
     }
-    await mutations.update('project', projectId, { deleted_at: deletedAt });
+    await mutations.markDeleted('project', project, deletedAt);
   },
 };
 

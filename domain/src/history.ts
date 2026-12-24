@@ -86,6 +86,7 @@ const summaries: Record<OperationName, string> = {
   [OperationName.designateFolder]: 'Folder chosen for Actionable',
   [OperationName.designatePeopleTag]: 'People tag chosen',
   [OperationName.resolveConflict]: 'Conflict dealt with',
+  [OperationName.undoDeletion]: 'Deletion undone',
 };
 
 /** What an operation does, in the past tense and without what it was done to. */

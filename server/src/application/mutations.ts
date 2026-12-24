@@ -1,4 +1,4 @@
-import { ConflictKind, editsOf, type ConflictDetails, type ConflictEdit } from '@salamifocus/domain';
+import { ConflictKind, editsOf, OperationName, type ChangeView, type ConflictDetails, type ConflictEdit } from '@salamifocus/domain';
 import type { TransactionSql } from '../db.ts';
 import { Rejection } from './rejection.ts';
 
@@ -37,6 +37,23 @@ export interface Performed {
   seen: Readonly<Record<string, Row>>;
   /** Whether a device has already shown it to the user as done, rather than waiting for the answer. */
   shown: boolean;
+}
+
+/** A change to some of an item's columns. */
+function updated(entity: Entity, entityId: string, columns: readonly string[], before: Row, after: Row): ChangeView {
+  const only = (row: Row) => Object.fromEntries(columns.map((column) => [column, row[column] ?? null]));
+  return { entity, entityId, kind: 'update', before: only(before), after: only(after) };
+}
+
+/** Successive changes with those to the same item made one, from what it first held to what it last did. */
+function merged(changes: ChangeView[]): ChangeView[] {
+  const byItem = new Map<string, ChangeView>();
+  for (const change of changes) {
+    const earlier = byItem.get(change.entityId);
+    const together = earlier?.kind === 'update' && change.kind === 'update';
+    byItem.set(change.entityId, together ? { ...change, before: { ...change.before, ...earlier.before }, after: { ...earlier.after, ...change.after } } : change);
+  }
+  return [...byItem.values()];
 }
 
 /**
@@ -110,15 +127,44 @@ export class Mutations {
     if (!current) throw new Rejection('not_found', `That ${entity} no longer exists.`);
     await this.update(entity, id, patch);
 
+    if (this.#deletedUnseen(current)) {
+      const changed = Object.keys(patch).filter((column) => column in editsOf && current[column] !== patch[column]);
+      await this.raiseDeleted(entity, id, { edit: this.performed.edit, changes: changed.length === 0 ? [] : [updated(entity, id, changed, current, patch)] });
+    }
     const unseen = await this.#unseenEdits(entity, current, Object.keys(patch));
     const overwritten = Object.keys(unseen.values).filter((column) => current[column] !== (patch[column] ?? null));
     if (overwritten.length === 0) return;
-    const only = (row: Row) => Object.fromEntries(overwritten.map((column) => [column, row[column] ?? null]));
     await this.raise(ConflictKind.overwritten, entity, id, {
       edit: this.performed.edit,
       other: unseen.latest,
-      changes: [{ entity, entityId: id, kind: 'update', before: only(current), after: only(patch) }],
+      changes: [updated(entity, id, overwritten, current, patch)],
     });
+  }
+
+  /** Whether the operation is a device's change to something that, unknown to it, has been deleted. */
+  #deletedUnseen(current: Row): boolean {
+    return this.performed.shown && (current.deleted_at ?? null) !== null && !this.performed.seen[current.id as string]?.deleted_at;
+  }
+
+  /** Marks something deleted. Edits to it that the device had not seen are kept, and raise a conflict so that it can be brought back. */
+  async markDeleted(entity: Entity, row: Row, deletedAt: string): Promise<void> {
+    const id = row.id as string;
+    await this.update(entity, id, { deleted_at: deletedAt });
+    const { values, latest } = await this.#unseenEdits(entity, row, Object.keys(editsOf));
+    if (!latest) return;
+    const changes = [updated(entity, id, Object.keys(values), this.performed.seen[id]!, values)];
+    await this.raiseDeleted(entity, id, { edit: latest, other: this.performed.edit, changes });
+  }
+
+  /** Tells the user of changes to something deleted, in one conflict however many there are. */
+  async raiseDeleted(entity: Entity, id: string, { edit, other, changes }: { edit: ConflictEdit; other?: ConflictEdit; changes: ChangeView[] }): Promise<void> {
+    if (changes.length === 0) return;
+    const existing = (await this.list('conflict', { column: 'entity_id', value: id })).find((c) => c.kind === ConflictKind.deleted && c.resolved_at === null);
+    if (!existing) {
+      return this.raise(ConflictKind.deleted, entity, id, { edit, other: other ?? (await this.lastEdit(entity, id, ['deleted_at'])), changes });
+    }
+    const details = existing.details as unknown as ConflictDetails;
+    await this.update('conflict', existing.id as string, { details: { ...details, edit, changes: merged([...details.changes, ...changes]) } as never });
   }
 
   /** Records that an edit met something done on another device, for the user to deal with. */
@@ -133,6 +179,24 @@ export class Mutations {
       FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE ch.entity = ${entity} AND ch.entity_id = ${id} AND ch.after ?| ${this.#tx.array([...columns])} ORDER BY ch.id DESC LIMIT 1`;
     return last ? { operation: last.name, source: last.source, performedAt: last.performed_at } : null;
+  }
+
+  /** What the operation that last deleted an item changed, in order. */
+  async deletionOf(entity: Entity, id: string): Promise<ChangeView[]> {
+    return this.#tx<ChangeView[]>`
+      SELECT entity, entity_id AS "entityId", kind, before, after FROM changes WHERE operation_id = (
+        SELECT operation_id FROM changes
+        WHERE entity = ${entity} AND entity_id = ${id} AND after ->> 'deleted_at' IS NOT NULL ORDER BY id DESC LIMIT 1
+      ) ORDER BY id`;
+  }
+
+  /** Whether a task, before the operation being applied, was completed or skipped after it was last deleted. */
+  async finishedSinceDeletion(taskId: string): Promise<boolean> {
+    const [latest] = await this.#tx<{ name: string }[]>`
+      SELECT o.name FROM changes ch JOIN operations o ON o.id = ch.operation_id
+      WHERE ch.entity = 'task' AND ch.entity_id = ${taskId} AND ch.after ?| ${this.#tx.array(['deleted_at', 'completed_at', 'dropped_at'])}
+      ORDER BY ch.id DESC LIMIT 1`;
+    return latest?.name === OperationName.completeTask || latest?.name === OperationName.skipTask;
   }
 
   /** Which of a row's values, among some columns, were set by an edit the device had not seen, and the latest such edit. */

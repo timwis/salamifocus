@@ -1,4 +1,4 @@
-import { OperationName, peopleTagColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
+import { OperationName, peopleTagColumn, settingsId, wouldNestInItself, type ChangeView } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import { nearestSurviving, raiseOutside, raiseRelocated } from './containers.ts';
 import type { Mutations } from './mutations.ts';
@@ -93,6 +93,8 @@ export interface DeleteTagArgs {
   deletedAt: string;
   /** The tags beneath it that the user agreed to delete with it, or undefined for whatever is there. Any others were added elsewhere, and are kept. */
   beneath: string[] | undefined;
+  /** The tasks that had it or a tag beneath it on the device, or undefined for whichever do. */
+  taskIds: string[] | undefined;
 }
 
 /**
@@ -104,9 +106,9 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
   name: OperationName.deleteTag,
   parse(input, now) {
     const a = args.record(input);
-    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath') };
+    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath'), taskIds: args.optionalUuids(a, 'taskIds') };
   },
-  async apply(mutations, { tagId, deletedAt, beneath }) {
+  async apply(mutations, { tagId, deletedAt, beneath, taskIds }) {
     await mutations.lock('tag-hierarchy');
     const tag = await mutations.read('tag', tagId);
     if (!tag) throw new Rejection('not_found', 'That tag no longer exists.');
@@ -133,8 +135,14 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
     for (const id of branch) {
       // Held first, so no task can be given the tag while its links are being removed.
       await mutations.read('tag', id);
-      for (const link of await mutations.list('task_tag', { column: 'tag_id', value: id })) await mutations.delete('task_tag', link.id as string);
-      await mutations.update('tag', id, { deleted_at: deletedAt });
+      const links = await mutations.list('task_tag', { column: 'tag_id', value: id });
+      for (const link of links) await mutations.delete('task_tag', link.id as string);
+      await mutations.markDeleted('tag', tags.find((t) => t.id === id)!, deletedAt);
+      for (const { id: taskTagId, task_id: taskId } of links as { id: string; task_id: string }[]) {
+        if (!taskIds || taskIds.includes(taskId)) continue;
+        const edit = await mutations.lastEdit('task_tag', taskTagId, ['tag_id']);
+        await mutations.raiseDeleted('tag', id, { edit: edit ?? mutations.performed.edit, other: mutations.performed.edit, changes: [tagged(taskId, { taskTagId, tagId: id })] });
+      }
     }
   },
 };
@@ -154,10 +162,28 @@ export const tagTask: OperationDefinition<TagTaskArgs> = {
   },
   async apply(mutations, { taskTagId, taskId, tagId }) {
     // Locking the task serialises tagging it, so the same tag cannot be added twice at once.
-    if (!(await mutations.read('task', taskId))) throw new Rejection('not_found', 'That task no longer exists.');
-    await addTaskTag(mutations, taskId, { taskTagId, tagId });
+    const task = await mutations.read('task', taskId);
+    if (!task) throw new Rejection('not_found', 'That task no longer exists.');
+    const link = { taskTagId, tagId };
+    const { shown, edit } = mutations.performed;
+    if (shown && (await mutations.read('tag', tagId))?.deleted_at) return raiseTagDeleted(mutations, taskId, link);
+    await addTaskTag(mutations, taskId, link);
+    if (shown && task.deleted_at !== null) await mutations.raiseDeleted('task', taskId, { edit, changes: [tagged(taskId, link)] });
   },
 };
+
+const tagged = (taskId: string, { taskTagId, tagId }: { taskTagId: string; tagId: string }): ChangeView => ({
+  entity: 'task_tag',
+  entityId: taskTagId,
+  kind: 'create',
+  before: null,
+  after: { task_id: taskId, tag_id: tagId },
+});
+
+/** Tells the user that a device put a tag on a task after it had been deleted elsewhere, keeping that in case it comes back. */
+export async function raiseTagDeleted(mutations: Mutations, taskId: string, link: { taskTagId: string; tagId: string }): Promise<void> {
+  await mutations.raiseDeleted('tag', link.tagId, { edit: mutations.performed.edit, changes: [tagged(taskId, link)] });
+}
 
 /** Links a tag to a task, unless the task already has it. Shared by tagging and by creating a task with tags. */
 export async function addTaskTag(mutations: Mutations, taskId: string, { taskTagId, tagId }: { taskTagId: string; tagId: string }): Promise<void> {
@@ -185,9 +211,14 @@ export const untagTask: OperationDefinition<UntagTaskArgs> = {
     return { taskId: args.uuid(a, 'taskId'), tagId: args.uuid(a, 'tagId') };
   },
   async apply(mutations, { taskId, tagId }) {
-    if (!(await mutations.read('task', taskId))) return;
+    const task = await mutations.read('task', taskId);
+    if (!task) return;
     const link = await mutations.taskTagId(taskId, tagId);
-    if (link !== null) await mutations.delete('task_tag', link);
+    if (link === null) return;
+    await mutations.delete('task_tag', link);
+    if (!mutations.performed.shown || task.deleted_at === null) return;
+    const { after: before } = tagged(taskId, { taskTagId: link, tagId });
+    await mutations.raiseDeleted('task', taskId, { edit: mutations.performed.edit, changes: [{ entity: 'task_tag', entityId: link, kind: 'delete', before, after: null }] });
   },
 };
 

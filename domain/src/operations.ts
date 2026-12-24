@@ -47,6 +47,7 @@ export const OperationName = {
   designateFolder: 'designate_folder',
   designatePeopleTag: 'designate_people_tag',
   resolveConflict: 'resolve_conflict',
+  undoDeletion: 'undo_deletion',
 } as const;
 
 export type OperationName = (typeof OperationName)[keyof typeof OperationName];

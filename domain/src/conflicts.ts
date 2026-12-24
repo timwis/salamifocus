@@ -12,6 +12,8 @@ export const ConflictKind = {
   refused: 'refused',
   /** What something was put in had been finished or deleted elsewhere, so it is somewhere else. */
   relocated: 'relocated',
+  /** Something was changed on one device and deleted on another. It stays deleted, with the change kept. */
+  deleted: 'deleted',
 } as const;
 
 export type ConflictKind = (typeof ConflictKind)[keyof typeof ConflictKind];
@@ -33,7 +35,7 @@ export interface ConflictDetails {
   /** Why a change was refused. */
   reason?: string;
   /** What something was put in, and what became of that. */
-  container?: { id: string; became?: 'completed' | 'dropped' | 'deleted' };
+  container?: { entity: string; id: string; became?: 'completed' | 'dropped' | 'deleted' };
 }
 
 export interface Conflict {
@@ -67,6 +69,8 @@ export const editsOf: Record<string, readonly string[]> = {
   personal_folder_id: [OperationName.designateFolder],
   work_folder_id: [OperationName.designateFolder],
   people_tag_id: [OperationName.designatePeopleTag],
+  completed_at: [OperationName.completeTask, OperationName.completeProject, OperationName.reopenTask, OperationName.reopenProject],
+  dropped_at: [OperationName.dropTask, OperationName.skipTask, OperationName.dropProject, OperationName.reopenTask, OperationName.reopenProject],
 };
 
 const devices: Record<string, string> = { web: 'on the desktop', android: 'on the phone' };
@@ -88,7 +92,11 @@ export function describeConflict(conflict: Conflict, names: Record<string, strin
   return {
     name: entity === 'setting' ? 'Settings' : (names[entityId] ?? nameGiven(conflict) ?? 'Something since removed'),
     message: messageOf(conflict, names, now),
-    details: describeChanges({ changes: details.changes, names }, now),
+    details: details.changes.flatMap((change): HistoryDetail[] => {
+      // A tag's own conflict says which tasks it was put on, rather than repeating its name.
+      if (entity === 'tag' && change.entity === 'task_tag') return [{ label: 'Put on', after: names[String(change.after?.task_id)] ?? 'something since removed' }];
+      return describeChanges({ changes: [change], names }, now);
+    }),
   };
 }
 
@@ -112,6 +120,8 @@ function messageOf({ kind, details }: Conflict, names: Record<string, string>, n
       const toInbox = details.changes.some(({ after }) => after?.project_id === null);
       return `Put in ${name === undefined ? 'something' : `“${name}”`} ${whereAndWhen(edit, now)}${became}. It was moved ${toInbox ? 'to the Inbox' : 'out'} so that it is not lost.`;
     }
+    case ConflictKind.deleted:
+      return `Changed ${whereAndWhen(edit, now)}, but deleted ${whereAndWhen(other, now)}. It is still deleted. Undoing the deletion brings it back with the change.`;
     default:
       return `Something done ${whereAndWhen(edit, now)} needs checking.`;
   }

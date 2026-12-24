@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Details } from '../history/HistoryDialog.tsx';
 import { useModal } from '../modal.ts';
 import { useConflictCount, useConflicts } from './data.ts';
-import { dismissConflict, restoreReplaced } from './writes.ts';
+import { dismissConflict, restoreReplaced, undoDeletion } from './writes.ts';
 
 /** Says how many conflicts there are and opens them; nothing while there are none. */
 export function ConflictsButton({ onOpen }: { onOpen: () => void }) {
@@ -18,9 +18,14 @@ export function ConflictsButton({ onOpen }: { onOpen: () => void }) {
 }
 
 /** The one way to undo what became of an edit, where there is one. */
-const remedies: Record<string, { label: string; run: (conflict: Conflict) => Promise<unknown> }> = {
-  [ConflictKind.overwritten]: { label: 'Restore what was replaced', run: restoreReplaced },
-};
+function remedyFor(conflict: Conflict): { label: string; run: () => Promise<unknown> } | null {
+  const { kind, entity, entityId, details } = conflict;
+  if (kind === ConflictKind.overwritten) return { label: 'Restore what was replaced', run: () => restoreReplaced(conflict) };
+  if (kind === ConflictKind.deleted) return { label: 'Undo the deletion', run: () => undoDeletion(conflict, { entity, id: entityId }) };
+  const { container } = details;
+  if (kind === ConflictKind.relocated && container?.became === 'deleted') return { label: 'Undo the deletion', run: () => undoDeletion(conflict, container) };
+  return null;
+}
 
 /** Changes that met something done on another device, each listed until the user has dealt with it. */
 export function ConflictsDialog({ onHistory, onClose }: { onHistory: (itemId: string) => void; onClose: () => void }) {
@@ -52,7 +57,7 @@ export function ConflictsDialog({ onHistory, onClose }: { onHistory: (itemId: st
           <ol aria-label="Conflicts">
             {conflicts.map((conflict) => {
               const { name, message, details } = describeConflict(conflict, names, now);
-              const remedy = remedies[conflict.kind];
+              const remedy = remedyFor(conflict);
               return (
                 <li key={conflict.id} aria-label={name}>
                   <p>
@@ -61,7 +66,7 @@ export function ConflictsDialog({ onHistory, onClose }: { onHistory: (itemId: st
                   <Details details={details} />
                   <div className="conflict-choices">
                     {remedy && (
-                      <button type="button" onClick={() => void remedy.run(conflict)}>
+                      <button type="button" onClick={() => void remedy.run()}>
                         {remedy.label}
                       </button>
                     )}

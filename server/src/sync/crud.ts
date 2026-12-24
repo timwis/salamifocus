@@ -477,7 +477,10 @@ const translators: Record<string, (entries: CrudEntry[], beneath: string[] | und
         throw new Malformed('Deleting a tag only deletes it and the tags beneath it, and takes them off tasks.');
       }
     }
-    return { tagId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tags') };
+    // The previous values a removed link comes with say which task it was on; without them, any task may have had the tag.
+    const links = entries.filter((entry) => entry.op === 'DELETE');
+    const taskIds = links.every(({ old }) => isUuid(old?.task_id)) ? links.map(({ old }) => old!.task_id) : undefined;
+    return { tagId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tags'), taskIds };
   },
 
   [OperationName.tagTask](entries) {
@@ -512,6 +515,16 @@ const translators: Record<string, (entries: CrudEntry[], beneath: string[] | und
     const { id, data } = onlyUpdate(entries, 'settings', [peopleTagColumn]);
     if (id !== settingsId) throw new Malformed('Settings are kept in a single row.');
     return { tagId: data[peopleTagColumn] ?? null };
+  },
+
+  [OperationName.undoDeletion](entries) {
+    // What the user undid the deletion of comes first; then the client's own copy of bringing back what went with it.
+    const [item] = entries;
+    const entity = items.find((name) => tables[name as keyof typeof tables] === item?.table);
+    for (const entry of entries) {
+      if (entry.op !== 'PATCH' || onlyColumns(entry, ['deleted_at']).deleted_at !== null) throw new Malformed('Undoing a deletion must only clear when things were deleted.');
+    }
+    return { entity, id: item?.id };
   },
 
   [OperationName.resolveConflict](entries) {

@@ -507,6 +507,210 @@ describe('finishing or deleting something that has been added to elsewhere', () 
   });
 });
 
+/** The whole of a device's copy of a row, as the desktop sends with each change. */
+async function copyOf(table: string, id: string): Promise<Values> {
+  const [row] = await h.sql`SELECT * FROM ${h.sql(table)} WHERE id = ${id}`;
+  const { id: _id, ...values } = row!;
+  return values;
+}
+const deletedAt = '2026-11-13T07:15:00.000Z';
+const undo = (table: string, id: string): Entry[] => [{ op: 'PATCH', table, id, data: { deleted_at: null }, old: { deleted_at: deletedAt } }];
+
+describe('an edit on one device and a deletion on another', () => {
+  for (const first of ['the edit', 'the deletion']) {
+    it(`keeps the deletion, and the edit with it, when ${first} arrives first`, async () => {
+      const projectId = await project();
+      const paint = await task('Paint', { projectId });
+      const sand = await task('Sand', { projectId, parentId: paint });
+      const copies = [await copyOf('tasks', paint), await copyOf('tasks', sand)];
+      const edit = () => phone(OperationName.renameTask, patch('tasks', sand, { title: 'Sand twice' }, { title: 'Sand' }), { at: '08:30' });
+      const remove = () => desktop(OperationName.deleteTask, [paint, sand].map((id, i) => ({ op: 'PATCH', table: 'tasks', id, data: { deleted_at: deletedAt }, old: copies[i]! })), { at: '07:15' });
+
+      for (const send of first === 'the edit' ? [edit, remove] : [remove, edit]) assert.equal(await send(), 'applied');
+
+      assert.deepEqual(await outline(projectId), []);
+      assert.deepEqual(await about(paint), []);
+      const [conflict, ...others] = await about(sand);
+      assert.equal(others.length, 0);
+      assert.deepEqual(await worded(conflict!), {
+        name: 'Sand twice',
+        message: `Changed on the phone (${on('08:30')}), but deleted on the desktop (${on('07:15')}). It is still deleted. Undoing the deletion brings it back with the change.`,
+        details: [{ label: 'Title', before: 'Sand', after: 'Sand twice' }],
+      });
+      assert.ok((await h.application.history(sand)).some((entry) => entry.changes.some((change) => change.after?.title === 'Sand twice')));
+
+      assert.equal(await desktop(OperationName.undoDeletion, [...undo('tasks', sand), ...undo('tasks', paint)]), 'applied');
+
+      assert.deepEqual(await outline(projectId), ['Paint', '  Sand twice']);
+      assert.deepEqual(await about(sand, paint), []);
+    });
+  }
+
+  it('lists several edits to one deleted item together', async () => {
+    const taskId = await task('Buy paint');
+    await desktop(OperationName.deleteTask, alongside('tasks', taskId, 'deleted_at'));
+
+    await phone(OperationName.renameTask, patch('tasks', taskId, { title: 'Buy blue paint' }, { title: 'Buy paint' }));
+    await phone(OperationName.renameTask, patch('tasks', taskId, { title: 'Buy red paint' }, { title: 'Buy blue paint' }));
+    await phone(OperationName.editTaskNote, patch('tasks', taskId, { note: 'Two tins' }, { note: '' }));
+
+    const conflicts = await about(taskId);
+    assert.deepEqual(await Promise.all(conflicts.map(async (c) => (await worded(c)).details)), [
+      [
+        { label: 'Title', before: 'Buy paint', after: 'Buy red paint' },
+        { label: 'Note', before: 'none', after: 'Two tins' },
+      ],
+    ]);
+  });
+
+  it('says nothing of a deletion that met no edit, or of one made knowing of the edit', async () => {
+    const taskId = await task('Buy paint');
+    await phone(OperationName.renameTask, patch('tasks', taskId, { title: 'Buy blue paint' }, { title: 'Buy paint' }));
+    const copy = await copyOf('tasks', taskId);
+
+    await desktop(OperationName.deleteTask, patch('tasks', taskId, { deleted_at: deletedAt }, copy));
+
+    assert.deepEqual(await about(taskId), []);
+  });
+
+  it('keeps what else was done to the task: finishing it, moving it and tagging it', async () => {
+    const [projectId, garden, tagId] = [await project(), await project('Garden'), crypto.randomUUID()];
+    await perform(OperationName.createTag, { tagId, name: 'Errands', parentId: null, position: 'a0' });
+    const [done, moved, tagged] = [await task('Sand', { projectId }), await task('Dig', { projectId }), await task('Buy paint', { projectId, position: 'a1' })];
+    for (const id of [done, moved, tagged]) await desktop(OperationName.deleteTask, alongside('tasks', id, 'deleted_at'));
+
+    assert.equal(await phone(OperationName.completeTask, alongside('tasks', done, 'completed_at')), 'applied');
+    assert.equal(await phone(OperationName.moveTask, patch('tasks', moved, { project_id: garden, position: 'a0' }, { project_id: projectId, position: 'a0' })), 'applied');
+    assert.equal(await phone(OperationName.tagTask, [{ op: 'PUT', table: 'task_tags', id: crypto.randomUUID(), data: { task_id: tagged, tag_id: tagId } }]), 'applied');
+
+    assert.deepEqual((await about(done, moved, tagged)).map((c) => c.kind), ['deleted', 'deleted', 'deleted']);
+    assert.deepEqual((await worded((await about(tagged))[0]!)).details, [{ label: 'Tag', after: 'Errands' }]);
+    for (const id of [done, moved, tagged]) await desktop(OperationName.undoDeletion, undo('tasks', id));
+    assert.deepEqual(await outline(garden), ['Dig']);
+    assert.deepEqual(await outline(projectId), ['Sand', 'Buy paint']);
+    assert.equal(await isOpen(done), false);
+    assert.equal((await h.sql`SELECT 1 FROM task_tags WHERE task_id = ${tagged}`).length, 1);
+  });
+
+  it('creates the next occurrence of a repeating task completed while it was deleted, once that is undone', async () => {
+    const projectId = await project();
+    const taskId = await task('Pay the rent', { projectId });
+    await perform(OperationName.setTaskDue, { taskId, dueAt: '2026-11-20T17:00:00.000Z' });
+    await perform(OperationName.setTaskRepeat, { taskId, mode: 'fixed', timeZone: 'Europe/London' });
+    await desktop(OperationName.deleteTask, alongside('tasks', taskId, 'deleted_at'));
+
+    await phone(OperationName.completeTask, alongside('tasks', taskId, 'completed_at'));
+    assert.deepEqual(await outline(projectId), []);
+
+    await desktop(OperationName.undoDeletion, undo('tasks', taskId));
+    assert.deepEqual(await outline(projectId), ['Pay the rent', 'Pay the rent']);
+  });
+
+  it('does the same for projects, folders and tags', async () => {
+    const [projectId, folderId, tagId] = [await project(), crypto.randomUUID(), crypto.randomUUID()];
+    await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });
+    await perform(OperationName.createTag, { tagId, name: 'Errands', parentId: null, position: 'a0' });
+    for (const [table, id, remove, rename, name] of [
+      ['projects', projectId, OperationName.deleteProject, OperationName.renameProject, 'Redecorate'],
+      ['folders', folderId, OperationName.deleteFolder, OperationName.renameFolder, 'Home'],
+      ['tags', tagId, OperationName.deleteTag, OperationName.renameTag, 'Errands'],
+    ] as const) {
+      await desktop(remove, patch(table, id, { deleted_at: deletedAt }, { deleted_at: null }));
+      await phone(rename, patch(table, id, { name: 'Renamed' }, { name }));
+      assert.deepEqual((await about(id)).map((c) => c.kind), ['deleted'], table);
+
+      assert.equal(await desktop(OperationName.undoDeletion, undo(table, id)), 'applied');
+
+      assert.deepEqual(await h.sql`SELECT name, deleted_at FROM ${h.sql(table)} WHERE id = ${id}`.then(([row]) => ({ ...row })), { name: 'Renamed', deleted_at: null });
+      assert.deepEqual(await about(id), []);
+    }
+  });
+
+  it('holds on to a tag deleted elsewhere for the tasks it was put on', async () => {
+    const tagId = crypto.randomUUID();
+    await perform(OperationName.createTag, { tagId, name: 'Errands', parentId: null, position: 'a0' });
+    const [before, unseen, after, created] = [await task('Post the letter'), await task('Buy stamps'), await task('Buy milk'), crypto.randomUUID()];
+    const link = (taskId: string): Entry => ({ op: 'PUT', table: 'task_tags', id: crypto.randomUUID(), data: { task_id: taskId, tag_id: tagId } });
+    const seen = link(before);
+    await perform(OperationName.tagTask, { taskTagId: seen.id, taskId: before, tagId });
+    await phone(OperationName.tagTask, [link(unseen)]);
+
+    // The desktop knew of only one task with the tag.
+    await desktop(OperationName.deleteTag, [...patch('tags', tagId, { deleted_at: deletedAt }, { deleted_at: null }), { op: 'DELETE', table: 'task_tags', id: seen.id, old: { task_id: before, tag_id: tagId } }]);
+    await phone(OperationName.tagTask, [link(after)]);
+    await phone(OperationName.createTask, [{ op: 'PUT', table: 'tasks', id: created, data: { title: 'Buy eggs', created_at: '2026-11-13T08:30:00.000Z' } }, link(created)]);
+
+    const [conflict, ...others] = await about(tagId);
+    assert.deepEqual([conflict?.kind, others.length], ['deleted', 0]);
+    assert.deepEqual((await worded(conflict!)).details, ['Buy stamps', 'Buy milk', 'Buy eggs'].map((after) => ({ label: 'Put on', after })));
+
+    await desktop(OperationName.undoDeletion, undo('tags', tagId));
+    const tagged = await h.sql`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`;
+    assert.deepEqual(new Set(tagged.map((t) => t.task_id)), new Set([before, unseen, after, created]));
+  });
+});
+
+describe('undoing a deletion', () => {
+  it('puts back what had been moved out to save it, unless it has moved again', async () => {
+    const [projectId, garden] = [await project(), await project('Garden')];
+    const paint = await task('Paint', { projectId });
+    const [buy, borrow, clean] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await phone(OperationName.createTask, added(buy, { title: 'Buy brushes', project_id: projectId, parent_id: paint }));
+    await phone(OperationName.createTask, added(borrow, { title: 'Borrow a ladder', project_id: projectId, parent_id: paint }));
+    await desktop(OperationName.deleteTask, alongside('tasks', paint, 'deleted_at'));
+    await phone(OperationName.createTask, added(clean, { title: 'Clean brushes', project_id: projectId, parent_id: paint, position: 'a4' }));
+    assert.deepEqual((await outline(projectId)).sort(), ['Borrow a ladder', 'Buy brushes', 'Clean brushes']);
+    await perform(OperationName.moveTask, { taskId: borrow, projectId: garden, position: 'a0' });
+
+    await desktop(OperationName.undoDeletion, undo('tasks', paint));
+
+    assert.deepEqual(await outline(projectId), ['Paint', '  Clean brushes', '  Buy brushes']);
+    assert.deepEqual(await outline(garden), ['Borrow a ladder']);
+    assert.deepEqual(await about(paint, buy, borrow, clean), []);
+  });
+
+  it('brings a task back to the Inbox, and says so, when its project has gone since', async () => {
+    const projectId = await project();
+    const taskId = await task('Paint', { projectId });
+    await desktop(OperationName.deleteTask, alongside('tasks', taskId, 'deleted_at'));
+    await perform(OperationName.deleteProject, { projectId });
+
+    await desktop(OperationName.undoDeletion, undo('tasks', taskId));
+
+    assert.ok((await h.application.inbox()).some((t) => t.id === taskId));
+    assert.deepEqual((await about(taskId)).map((c) => c.kind), ['relocated']);
+  });
+
+  it('brings back only what that deletion took, once', async () => {
+    const projectId = await project();
+    const [paint, sand] = [await task('Paint', { projectId }), await task('Sand', { projectId, position: 'a1' })];
+    await perform(OperationName.deleteTask, { taskId: sand });
+    await perform(OperationName.deleteProject, { projectId });
+
+    assert.equal(await desktop(OperationName.undoDeletion, [...undo('projects', projectId), ...undo('tasks', paint)]), 'applied');
+    assert.equal(await phone(OperationName.undoDeletion, undo('projects', projectId)), 'applied');
+
+    assert.deepEqual(await outline(projectId), ['Paint']);
+    assert.equal(await isOpen(sand), false);
+  });
+
+  it('designates again the folder and the People tag it stopped being so', async () => {
+    const [folderId, tagId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });
+    await perform(OperationName.createTag, { tagId, name: 'People', parentId: null, position: 'a0' });
+    await perform(OperationName.designateFolder, { scope: 'personal', folderId });
+    await perform(OperationName.designatePeopleTag, { tagId });
+    await perform(OperationName.deleteFolder, { folderId });
+    await perform(OperationName.deleteTag, { tagId });
+
+    await desktop(OperationName.undoDeletion, undo('folders', folderId));
+    await desktop(OperationName.undoDeletion, undo('tags', tagId));
+
+    const [settings] = await h.sql`SELECT personal_folder_id, people_tag_id FROM settings`;
+    assert.deepEqual({ ...settings }, { personal_folder_id: folderId, people_tag_id: tagId });
+  });
+});
+
 describe('dealing with a conflict', () => {
   it('stops listing it, once, whichever device does so', async () => {
     const taskId = await task('Buy paint');

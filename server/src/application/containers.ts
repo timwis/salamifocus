@@ -109,20 +109,21 @@ export async function raiseRelocated(
     edit: edit ?? mutations.performed.edit,
     other,
     changes: [{ entity, entityId: id, kind: 'update', before: only(before), after: only(after) }],
-    container: { id: closed.id, ...(closed.end ? { became: ends[closed.end] } : {}) },
+    container: { entity: closed.entity, id: closed.id, ...(closed.end ? { became: ends[closed.end] } : {}) },
   });
 }
 
 /** The operation that finished or deleted something. */
 export const closedBy = async (mutations: Mutations, { entity, id, end }: Closed): Promise<ConflictEdit | null> => (end ? mutations.lastEdit(entity, id, [end]) : null);
 
-const asRow = ({ projectId, parentId }: Place): Row => ({ project_id: projectId, parent_id: parentId });
+/** A task's place as its row holds it, with its position there so that it can be put back exactly. */
+const asRow = ({ projectId, parentId }: Place, position: string | null): Row => ({ project_id: projectId, parent_id: parentId, position });
 
-/** Tells the user that a task being added has landed somewhere other than where the device put it. */
-export async function raiseLanded(mutations: Mutations, taskId: string, meant: Place, landing: Landing): Promise<void> {
+/** Tells the user that a task has landed somewhere other than where it was put. */
+export async function raiseLanded(mutations: Mutations, taskId: string, meant: Place & { position: string | null }, landing: Landing & { position: string | null }): Promise<void> {
   if (!landing.closed) return;
   const other = await closedBy(mutations, landing.closed);
-  await raiseRelocated(mutations, { entity: 'task', id: taskId }, { before: asRow(meant), after: asRow(landing), closed: landing.closed, edit: mutations.performed.edit, other });
+  await raiseRelocated(mutations, { entity: 'task', id: taskId }, { before: asRow(meant, meant.position), after: asRow(landing, landing.position), closed: landing.closed, edit: mutations.performed.edit, other });
 }
 
 /**
@@ -154,10 +155,11 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
     const id = task.id as string;
     const from = { projectId, parentId: task.parent_id as string | null };
     const landing = await nearestOpenPlace(mutations, from, closing);
-    await mutations.update('task', id, { ...asRow(landing), position: await positionIn(mutations, landing, landing.after) });
+    const after = asRow(landing, await positionIn(mutations, landing, landing.after));
+    await mutations.update('task', id, after);
     await moveChildren(mutations, id, projectId, landing.projectId);
     const edit = await mutations.lastEdit('task', id, ['project_id', 'parent_id']);
-    await raiseRelocated(mutations, { entity: 'task', id }, { before: asRow(from), after: asRow(landing), closed: landing.closed!, edit, other: mutations.performed.edit });
+    await raiseRelocated(mutations, { entity: 'task', id }, { before: asRow(from, task.position as string | null), after, closed: landing.closed!, edit, other: mutations.performed.edit });
   }
 
   for (const id of known) {

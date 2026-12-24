@@ -169,6 +169,11 @@ const examples: Record<OperationName, () => Args | Promise<Args>> = {
     assert.equal((await h.application.execute(offline)).outcome, 'applied');
     return { conflictId: (await h.application.conflicts()).at(-1)!.id };
   },
+  [OperationName.undoDeletion]: async () => {
+    const taskId = await task();
+    await given(OperationName.deleteTask, { taskId });
+    return { entity: 'task', id: taskId };
+  },
 };
 
 interface Change {

@@ -14,6 +14,26 @@ function resolveIn(tx: Transaction, conflict: Conflict) {
   return tx.execute('UPDATE conflicts SET resolved_at = ?, _metadata = ? WHERE id = ?', [new Date().toISOString(), operationMetadata(OperationName.resolveConflict), conflict.id]);
 }
 
+/**
+ * Brings back an item deleted on another device, with what went with it, which is what has the same time of deletion.
+ * The server works out the rest, once it hears of it: tags the deletion took off tasks, what had been moved out of the
+ * item, where things go if their place has gone since, and any other conflicts this answers.
+ */
+export function undoDeletion(conflict: Conflict, { entity, id }: { entity: string; id: string }) {
+  const metadata = operationMetadata(OperationName.undoDeletion);
+  return db.writeTransaction(async (tx) => {
+    const item = await tx.getOptional<{ deleted_at: string | null }>(`SELECT deleted_at FROM ${tables[entity]} WHERE id = ?`, [id]);
+    if (item?.deleted_at) {
+      // The item itself comes first: the server reads the operation from it.
+      await tx.execute(`UPDATE ${tables[entity]} SET deleted_at = NULL, _metadata = ? WHERE id = ?`, [metadata, id]);
+      for (const table of ['projects', 'tasks', 'tags']) {
+        await tx.execute(`UPDATE ${table} SET deleted_at = NULL, _metadata = ? WHERE deleted_at = ?`, [metadata, item.deleted_at]);
+      }
+    }
+    await resolveIn(tx, conflict);
+  });
+}
+
 const tables: Record<string, string> = { task: 'tasks', project: 'projects', folder: 'folders', tag: 'tags', setting: 'settings' };
 
 /** The operation that sets each column of an item, apart from where a task is, with the columns it sets together. */

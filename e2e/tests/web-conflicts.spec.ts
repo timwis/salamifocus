@@ -16,17 +16,17 @@ const note = (page: Page, title: string) => taskRow(page, title).getByRole('img'
 const conflictsButton = (page: Page) => page.getByRole('button', { name: /^\d+ conflicts?$/ });
 const conflicts = (page: Page) => page.getByRole('dialog', { name: 'Conflicts' });
 const conflictAbout = (page: Page, name: string) => conflicts(page).getByRole('listitem', { name, exact: true });
-/** A task in Projects, where rows are nested. */
+/** A task in any outline, Projects included, where rows are nested. */
 const row = (page: Page, title: string) => page.locator('.task-row').filter({ hasText: title });
 const uploaded = (page: Page) => expect(status(page)).toContainText('Online · All changes uploaded');
 
-/** Goes to a task of the project selected in the sidebar with the keyboard, since clicking its title would edit it. */
+/** Goes to a task with the keyboard, since clicking its title would edit it. */
 async function goToRow(page: Page, title: string) {
   const outline = page.getByRole('main');
   while ((await outline.locator('[data-key]:focus').count()) === 0) await page.keyboard.press('Tab');
   await page.keyboard.press('Home');
-  const rows = await page.locator('.task-row').allTextContents();
-  for (let i = 0; i <= rows.findIndex((text) => text.includes(title)); i++) await page.keyboard.press('ArrowDown');
+  const steps = await outline.locator('[data-key]').count();
+  for (let i = 0; i < steps && !(await row(page, title).evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowDown');
   await expect(row(page, title)).toBeFocused();
 }
 
@@ -39,8 +39,8 @@ async function rename(page: Page, from: string, to: string) {
 
 async function writeNote(page: Page, title: string, note: string) {
   await taskRow(page, title).getByRole('button', { name: title, exact: true }).click();
-  await page.getByLabel('Note').fill(note);
-  await page.getByLabel('Note').press('ControlOrMeta+Enter');
+  await page.getByRole('textbox', { name: 'Note' }).fill(note);
+  await page.getByRole('textbox', { name: 'Note' }).press('ControlOrMeta+Enter');
 }
 
 test('two desktops that change one task offline keep both changes, or the last with the other to restore', async ({ page, browser }) => {
@@ -178,4 +178,54 @@ test('tasks added offline to something deleted or completed elsewhere are kept a
     await expect.poll(() => shownOutline(desktop, name)).toEqual(['Buy sealant']);
     await expect(conflictsButton(desktop)).toHaveText(/^[2-9] conflicts$/);
   }
+});
+
+test('a desktop restarted while offline loses nothing, and what was edited there and deleted elsewhere can be brought back', async ({ page, browser }) => {
+  const phone = await SimulatedDevice.signIn();
+  const [hall, stairs, landing] = [`Paint the hall ${run}`, `Paint the stairs ${run}`, `Paint the landing ${run}`];
+  for (const title of [hall, stairs, landing]) await phone.capture(title);
+  await signIn(page);
+  const other = await openOtherDesktop(browser);
+  for (const desktop of [page, other]) for (const title of [hall, stairs, landing]) await expect(taskRow(desktop, title)).toBeVisible();
+  const hallId = (await server.inbox()).find((t) => t.title === hall)!.id;
+  await network.offline();
+  await expect(status(page)).toContainText('Offline');
+  await rename(page, hall, `${hall} blue`);
+  await writeNote(page, stairs, 'Mind the banister');
+  await writeNote(page, landing, 'Two coats');
+  await expect(note(page, landing)).toBeVisible();
+  await goToRow(other, stairs);
+  await other.keyboard.press('Backspace');
+  await expect(taskRow(other, stairs)).toHaveCount(0);
+  await uploaded(other);
+
+  await page.close();
+  const restarted = await page.context().newPage();
+  // The first upload to arrive is applied, but its answer is lost, so it is sent again.
+  let applied = false;
+  await restarted.route('**/api/sync/upload', async (route) => {
+    if (applied) return route.continue();
+    applied = await route.fetch().then((response) => response.ok(), () => false);
+    await route.abort();
+  });
+  await restarted.goto('/');
+  await expect(taskRow(restarted, `${hall} blue`)).toBeVisible();
+  await expect(status(restarted)).toContainText('Offline');
+  await network.online();
+  await uploaded(restarted);
+  expect(applied).toBe(true);
+
+  for (const desktop of [restarted, other]) {
+    await expect(taskRow(desktop, `${hall} blue`)).toBeVisible();
+    await expect(note(desktop, landing)).toHaveAttribute('title', 'Two coats');
+    await expect(taskRow(desktop, stairs)).toHaveCount(0);
+  }
+  expect((await server.history(hallId)).map((entry) => entry.operation)).toEqual(['capture_text', 'rename_task']);
+
+  await other.keyboard.press('!');
+  await expect(conflictAbout(other, stairs)).toContainText('It is still deleted.');
+  await expect(conflictAbout(other, stairs)).toContainText('Notenone → Mind the banister');
+  await conflictAbout(other, stairs).getByRole('button', { name: 'Undo the deletion' }).click();
+  await expect(conflictAbout(other, stairs)).toHaveCount(0);
+  for (const desktop of [restarted, other]) await expect(note(desktop, stairs)).toHaveAttribute('title', 'Mind the banister');
 });
