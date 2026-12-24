@@ -331,13 +331,17 @@ class CaptureToInboxTest : SignedInTest() {
     }
 
     @Test
-    fun aCaptureThatCouldNotBeStoredStaysShownAfterTheNextCapture() {
+    fun aCaptureThatCouldNotBeStoredStaysShownAfterVisitingAListAndAfterTheNextCapture() {
         val failed = "this will not save $run"
         runBlocking {
             app.database.execute("CREATE TRIGGER fail_local_writes BEFORE INSERT ON ps_crud BEGIN SELECT RAISE(ABORT, 'simulated storage failure'); END")
         }
         try {
             capture(failed)
+            waitForText("Could not save “$failed”", substring = true)
+            compose.onNodeWithTag("go-tags").performClick()
+            compose.onNodeWithTag("title").assertTextEquals("Tags")
+            compose.onNodeWithTag("go-inbox").performClick()
             waitForText("Could not save “$failed”", substring = true)
         } finally {
             runBlocking { app.database.execute("DROP TRIGGER IF EXISTS fail_local_writes") }

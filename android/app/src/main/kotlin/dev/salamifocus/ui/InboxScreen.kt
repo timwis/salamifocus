@@ -32,10 +32,9 @@ import dev.salamifocus.recording.RecordingState
 import kotlinx.coroutines.launch
 
 @Composable
-fun InboxScreen(app: SalamifocusApp) {
+fun InboxScreen(app: SalamifocusApp, capture: CaptureState) {
     val inbox by remember { app.tasks.inbox() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val waitingRecordings by remember { app.recordingUploads.waiting() }.collectAsStateWithLifecycle(initialValue = emptySet())
-    val capture = rememberCaptureState(app)
     val recorder by app.recordingState.collectAsStateWithLifecycle()
     val playback = rememberPlayback()
     val kept by app.recordings.kept.collectAsStateWithLifecycle()

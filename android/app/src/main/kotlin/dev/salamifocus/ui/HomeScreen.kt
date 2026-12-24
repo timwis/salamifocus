@@ -44,6 +44,8 @@ fun HomeScreen(app: SalamifocusApp) {
     // Each keeps its place (a tag opened, text half typed) while another is shown.
     val kept = rememberSaveableStateHolder()
     BackHandler(enabled = destination != Destination.INBOX) { destination = Destination.INBOX }
+    // Kept here so that a capture that could not be saved is still shown after a visit to another list.
+    val capture = rememberCaptureState(app)
     val activity = LocalActivity.current as ComponentActivity
     DisposableEffect(activity) {
         // Only MainActivity.inbox reaches the app this way when it is already open.
@@ -72,7 +74,7 @@ fun HomeScreen(app: SalamifocusApp) {
         Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding).safeDrawingPadding()) {
             kept.SaveableStateProvider(destination) {
                 when (destination) {
-                    Destination.INBOX -> InboxScreen(app)
+                    Destination.INBOX -> InboxScreen(app, capture)
                     Destination.PERSONAL -> ActionableScreen(app, FolderScope.PERSONAL, destination.label, completing::tap)
                     Destination.WORK -> ActionableScreen(app, FolderScope.WORK, destination.label, completing::tap)
                     Destination.TAGS -> TagsScreen(app, completing::tap)
