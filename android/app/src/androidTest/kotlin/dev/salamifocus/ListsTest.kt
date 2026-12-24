@@ -125,6 +125,9 @@ class ListsTest : SignedInTest() {
         complete("Water the plants $run")
         waitForRow("Water the plants $run", "Due Thu 5 Feb 2099")
         waitForNoRow("Due Mon 5 Jan 2099")
+        // As turning the phone does.
+        scenario!!.recreate()
+        waitForText("Undo")
         compose.onNodeWithText("Undo").performClick()
         waitForRow("Water the plants $run", "Due Mon 5 Jan 2099")
         waitForNoRow("Due Thu 5 Feb 2099")
@@ -151,6 +154,8 @@ class ListsTest : SignedInTest() {
         waitForRow("Mow the lawn $run", "Due Mon 5 Jan 2099")
 
         complete("Mow the lawn $run")
+        waitForText("Complete “Mow the lawn $run” and 1 unfinished task beneath it?")
+        scenario!!.recreate()
         waitForText("Complete “Mow the lawn $run” and 1 unfinished task beneath it?")
         compose.onNodeWithText("Cancel").performClick()
         waitForRow("Mow the lawn $run", "Due Mon 5 Jan 2099")

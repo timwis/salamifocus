@@ -11,14 +11,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.data.Inside
 import dev.salamifocus.data.ListedTask
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -27,10 +26,11 @@ const val DOUBLE_TAP_MILLIS = 500L
 
 /**
  * Completes the tasks tapped in a list. One with unfinished tasks beneath it is asked about first; any other is
- * completed at once, with a moment to undo it, since a tap is easily made by accident.
+ * completed at once, with a moment to undo it, since a tap is easily made by accident. A view model, so that turning
+ * the phone does not take that moment away.
  */
 @Stable
-class Completing(private val app: SalamifocusApp, private val screen: CoroutineScope) {
+class Completing(private val app: SalamifocusApp) : ViewModel() {
     data class Question(val task: ListedTask, val inside: Inside)
 
     val messages = SnackbarHostState()
@@ -66,7 +66,7 @@ class Completing(private val app: SalamifocusApp, private val screen: CoroutineS
 
     /** Runs a write to its end even if the screen closes, then [done] with its result, or says why it failed. */
     private fun <T> attempt(failure: String, write: suspend () -> T, done: suspend (T) -> Unit) {
-        screen.launch {
+        viewModelScope.launch {
             val result = try {
                 app.scope.async { write() }.await()
             } catch (e: CancellationException) {
@@ -83,12 +83,6 @@ class Completing(private val app: SalamifocusApp, private val screen: CoroutineS
         messages.currentSnackbarData?.dismiss()
         return messages.showSnackbar(message, actionLabel = if (undo) "Undo" else null, duration = SnackbarDuration.Long)
     }
-}
-
-@Composable
-fun rememberCompleting(app: SalamifocusApp): Completing {
-    val scope = rememberCoroutineScope()
-    return remember { Completing(app, scope) }
 }
 
 @Composable

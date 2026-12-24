@@ -39,7 +39,7 @@ private enum class Destination(val label: String, @param:DrawableRes val icon: I
 
 /** The signed-in app: the Inbox, and the lists of tasks by context, one tap apart. */
 @Composable
-fun HomeScreen(app: SalamifocusApp) {
+fun HomeScreen(app: SalamifocusApp, completing: Completing) {
     var destination by rememberSaveable { mutableStateOf(Destination.INBOX) }
     // Each keeps its place (a tag opened, text half typed) while another is shown.
     val kept = rememberSaveableStateHolder()
@@ -53,7 +53,6 @@ fun HomeScreen(app: SalamifocusApp) {
         activity.addOnNewIntentListener(toInbox)
         onDispose { activity.removeOnNewIntentListener(toInbox) }
     }
-    val completing = rememberCompleting(app)
     CompletingQuestion(completing)
     Scaffold(
         snackbarHost = { SnackbarHost(completing.messages) },
