@@ -2,11 +2,12 @@ import { useQuery } from '@powersync/react';
 import { groupByTag, shownUnder, tagBranch, tagPathSeparator, visibilityCondition, Visibility, type TagNode } from '@salamifocus/domain';
 import { useState } from 'react';
 import { useNow } from '../clock.ts';
+import { useShowHistory } from '../history/HistoryDialog.tsx';
 import { go, type Place } from '../navigation.ts';
 import { Outline, type OutlineGroup } from '../outline/Outline.tsx';
 import { taskStateColumns, taskUnavailability, type TaskState } from '../queries.ts';
 import { removeTag } from '../lifecycle.ts';
-import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
+import { historyAction, TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createTag, moveTag, renameTag } from '../writes.ts';
 import { useTags, useTaskTags } from './data.tsx';
 
@@ -31,6 +32,7 @@ interface TaskRow extends TaskState {
 export function TagsPerspective({ place }: { place: Place }) {
   const tags = useTags();
   const taskTags = useTaskTags();
+  const showHistory = useShowHistory();
   const selected = place.selection[0] ?? null;
   const branch = selected ? tagBranch(tags.tree, selected) : [];
   const branchIds = branch.map((p) => p.tag.id);
@@ -77,7 +79,7 @@ export function TagsPerspective({ place }: { place: Place }) {
         canContain={() => true}
         createsInside={() => false}
         newKinds={newKinds}
-        actions={actions}
+        actions={[...actions, historyAction(showHistory)]}
         hint="Press N for a new tag."
         collapsedStorageKey="salamifocus.tags.collapsed"
         create={(_kind, id, name, parentId, position) => createTag(id, name, parentId, position)}

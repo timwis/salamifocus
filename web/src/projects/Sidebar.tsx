@@ -1,6 +1,7 @@
 import { isOpenProject, ProjectKind, projectShownUnder, ProjectStatus, type OrganisationNode, type Visibility } from '@salamifocus/domain';
+import { useShowHistory } from '../history/HistoryDialog.tsx';
 import { finishProject, removeFolder, removeProject } from '../lifecycle.ts';
-import { TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
+import { historyAction, TreeSidebar, type NewItemKind, type SidebarAction } from '../sidebar/TreeSidebar.tsx';
 import { createFolder, createProject, dropProject, moveFolder, moveProject, pauseProject, renameFolder, renameProject, reopenProject, resumeProject } from '../writes.ts';
 
 const newKinds: NewItemKind[] = [
@@ -57,6 +58,7 @@ export function Sidebar({
   selection: string[];
   onSelect: (ids: string[]) => void;
 }) {
+  const showHistory = useShowHistory();
   return (
     <TreeSidebar<OrganisationNode>
       label="Folders and projects"
@@ -69,7 +71,7 @@ export function Sidebar({
       canContain={isFolder}
       createsInside={isFolder}
       newKinds={newKinds}
-      actions={actions}
+      actions={[...actions, historyAction(showHistory)]}
       badgeOf={(node) => (node.type === 'folder' ? null : (badges[node.status] ?? null))}
       hint="Press N for a new project, F for a folder, S for a single-action list."
       collapsedStorageKey="salamifocus.sidebar.collapsed"

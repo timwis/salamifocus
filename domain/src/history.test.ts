@@ -46,7 +46,7 @@ test('a new item shows only what it was given', () => {
   const created = entry(
     OperationName.createTask,
     [
-      change('create', null, { title: 'Buy paint', note: '', project_id: null, position: null, created_at: now.toISOString() }),
+      change('create', null, { note: '', due_at: '2026-12-25T17:00:00.000Z', title: 'Buy paint', position: null, created_at: now.toISOString(), project_id: null }),
       change('create', null, { task_id: task, tag_id: 't' }, 'task_tag', 'link'),
     ],
     { t: 'Errands' },
@@ -54,6 +54,7 @@ test('a new item shows only what it was given', () => {
   assert.equal(summariseEntry(task, created), 'Created');
   assert.deepEqual(describeChanges(created, now), [
     { label: 'Title', after: 'Buy paint' },
+    { label: 'Due', after: 'Fri 25 Dec' },
     { label: 'Tag', after: 'Errands' },
   ]);
 });

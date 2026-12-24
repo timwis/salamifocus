@@ -35,7 +35,7 @@ const groups: { title: string; shortcuts: [keys: string[], does: string][] }[] =
       [[']', '['], 'Indent or outdent, in Projects'],
       [['L'], 'Play or stop a voice capture’s recording'],
       [['H'], 'History: the original capture and every change'],
-      [['Enter', 'Space', 'D', 'Delete'], 'On a project’s heading: edit its dates, complete, drop or delete it'],
+      [['Enter', 'Space', 'D', 'Delete', 'H'], 'On a project’s heading: edit its dates, complete, drop or delete it, or show its history'],
     ],
   },
   {
@@ -65,6 +65,7 @@ const groups: { title: string; shortcuts: [keys: string[], does: string][] }[] =
       [[`${alt}+↑`, `${alt}+↓`], 'Move up or down'],
       [[']', '['], 'Move into the folder or tag above, or out'],
       [['Delete'], 'Delete'],
+      [['H'], 'History: every change'],
     ],
   },
   {

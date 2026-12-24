@@ -384,6 +384,7 @@ export function Outline({
         if (focused?.kind !== 'task') return;
         return handled(), void toggleFlag(focused.task);
       case 'h':
+        if (focused?.kind === 'heading' && focused.group.project) return handled(), showHistory(focused.group.project.id);
         if (focused?.kind !== 'task') return;
         return handled(), showHistory(focused.task.id);
       case 'l': {

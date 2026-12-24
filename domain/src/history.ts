@@ -127,6 +127,7 @@ const statuses: Partial<Record<ProjectStatus, string>> = { [ProjectStatus.active
 const lifecycle = { completed_at: moment('Completed'), dropped_at: moment('Dropped'), deleted_at: moment('Deleted') };
 const dates = { defer_until: date('Defer until', 'defer'), due_at: date('Due', 'due') };
 
+// In the order they are shown, since the database does not keep one.
 const columns: Record<string, Record<string, Column>> = {
   task: {
     title: text('Title'),
@@ -163,8 +164,9 @@ export function describeChanges({ changes, names }: HistoryEntry, now: Date): Hi
       const tag = named('Tag').show(row.tag_id, names, now);
       return [kind === 'delete' ? { label: 'Tag', before: tag, after: 'removed' } : { label: 'Tag', after: tag }];
     }
-    return Object.keys(row).flatMap((name): HistoryDetail[] => {
-      if (unshownColumns.includes(name)) return [];
+    const known = Object.keys(columns[entity] ?? {});
+    const present = [...known.filter((name) => name in row), ...Object.keys(row).filter((name) => !known.includes(name) && !unshownColumns.includes(name))];
+    return present.flatMap((name): HistoryDetail[] => {
       const { label, show } = columns[entity]?.[name] ?? text(sentence(name));
       if (kind === 'update') return [{ label, before: show(before?.[name] ?? null, names, now), after: show(row[name], names, now) }];
       return row[name] === null || row[name] === '' ? [] : [{ label, after: show(row[name], names, now) }];

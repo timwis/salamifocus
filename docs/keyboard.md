@@ -106,6 +106,7 @@ Folders, projects and single-action lists. Selecting a folder shows every projec
 | E | Complete the project, or reopen it if it is completed. Not for single-action lists |
 | D | Drop the project or single-action list, or restore it if it is dropped |
 | Delete or Backspace | Delete the project or single-action list and its tasks, or an empty folder |
+| H | Show the item's history: every change to it, with the values before and after, who made it and when |
 | Alt+↑ / Alt+↓ | Move the item up or down among its siblings |
 | ] | Move the item into the folder just above it |
 | [ | Move the item out of its folder |
@@ -125,7 +126,7 @@ A folder can be deleted only when it is empty: one holding any folder, project o
 
 A paused project stays in the sidebar, marked **Paused**, and can still be selected and edited. None of its tasks is available until it is resumed: they show under Remaining and Everything, never under Available. Its heading in the outline says **Paused**, and elsewhere (in Tags) its tasks say **Project paused**.
 
-With the mouse, click selects, Cmd/Ctrl+click adds or removes an item, and Shift+click selects a range. Double-click renames. The **+ Project**, **+ List** and **+ Folder** buttons below the sidebar do the same as N, S and F, and the **Pause** or **Resume**, **Complete** or **Reopen**, **Drop** or **Restore** and **Delete** buttons do the same as P, E, D and Delete for the current item.
+With the mouse, click selects, Cmd/Ctrl+click adds or removes an item, and Shift+click selects a range. Double-click renames. The **+ Project**, **+ List** and **+ Folder** buttons below the sidebar do the same as N, S and F, and the **Pause** or **Resume**, **Complete** or **Reopen**, **Drop** or **Restore**, **Delete** and **History** buttons do the same as P, E, D, Delete and H for the current item.
 
 ## Tags sidebar
 
@@ -144,10 +145,11 @@ Tags nest to any depth. One tag is selected at a time; selecting it covers its d
 | ] | Move the tag inside the tag just above it |
 | [ | Move the tag out of its parent |
 | Delete or Backspace | Delete the tag, taking it off its tasks |
+| H | Show the tag's history: every change to it, with the values before and after, who made it and when |
 
 Deleting a tag leaves its tasks as they are, without it; one left with no tag waits in the Inbox again. With tags beneath it, you are asked first: they are deleted with it (Enter) or nothing is (Escape). The People tag, deleted, stops being chosen.
 
-With the mouse, click selects and double-click renames. The **+ Tag** and **Delete** buttons do the same as N and Delete.
+With the mouse, click selects and double-click renames. The **+ Tag**, **Delete** and **History** buttons do the same as N, Delete and H.
 
 ## Outline
 
@@ -163,7 +165,7 @@ The task rows of the current perspective. Inbox lists every unfinished task that
 | Delete or Backspace | On a project heading: delete the project, as in the sidebar. On a task: delete it: no view shows it again, though it is kept in history. With tasks beneath it, you are asked first, and they are deleted with it (Enter) or nothing is (Escape). A task whose repeat is still running asks too, since deleting it ends the repeat |
 | F | Flag the task, or take its flag away if it is flagged. A flag says you intend to do the task now; it stays while the task is deferred or blocked, and the tasks beneath it are not flagged with it. Flagged rows show an orange flag at their end, which can be clicked to do the same |
 | Space | On a project heading: complete or reopen the project, as E does in the sidebar, or restore a dropped one. On a task: complete it. It leaves the outline (except under Everything) and the row now in its place becomes current. With unfinished tasks beneath it, you are asked first, then they are all completed together (Enter) or nothing is (Escape); the question says how many repeating tasks among them will stop repeating. Marking it unfinished again leaves those completed. On a dropped task, under Everything: restore it, as D does. On a completed task, under Everything: mark it unfinished again, with any completed task it is beneath, since that cannot be done without it. A repeating task's next occurrence goes away with its completion, unless it has been changed since: then you are asked first, and both are kept (Enter) or the task stays completed (Escape) |
-| H | Show the task's history: its original capture exactly as it was typed (or its recording and transcript), then every change with the values before and after, who made it and when. The arrow and page keys scroll it; Escape or **Done** closes it. The changes come from the server, so they are listed only while it can be reached. **History** in the task's editor does the same |
+| H | On a project heading: show the project's history, as in the sidebar. On a task: show its history: its original capture exactly as it was typed (or its recording and transcript), then every change with the values before and after, who made it and when. The arrow and page keys scroll it; Escape or **Done** closes it. The changes come from the server, so they are listed only while it can be reached. **History** in the task's editor does the same |
 | L | Play the recording of a voice capture, or stop it. A voice capture's row says **Recording not uploaded yet** until the phone has uploaded it, and then offers **Play recording**, which can be clicked to do the same. The task's editor shows that it was captured by voice, with a player that can be moved through |
 | Alt+↑ / Alt+↓ | Move the task, with its children, up or down among its siblings. The order is for your reading only; it never makes one task wait for another |
 | ] | Indent: make the task a prerequisite of the task above it at the same level (it becomes that task's last child). Its own children come with it |

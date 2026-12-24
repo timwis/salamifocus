@@ -33,6 +33,9 @@ export interface SidebarAction<N extends TreeNode> {
   run: (node: N) => Promise<Question | null | void>;
 }
 
+/** Shows the current item's history. */
+export const historyAction = (open: (id: string) => void): SidebarAction<TreeNode> => ({ key: 'H', label: () => 'History', run: async (node) => open(node.id) });
+
 export interface TreeSidebarProps<N extends TreeNode> {
   label: string;
   tree: readonly N[];
