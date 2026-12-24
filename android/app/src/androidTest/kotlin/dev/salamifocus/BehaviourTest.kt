@@ -4,8 +4,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
+import com.powersync.db.getString
 import com.powersync.db.internal.ConnectionContext
 import dev.salamifocus.data.AppSchema
+import dev.salamifocus.data.Completion
 import dev.salamifocus.data.FolderScope
 import dev.salamifocus.data.Lists
 import dev.salamifocus.data.TaskGroup
@@ -24,7 +26,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +40,7 @@ import java.time.Instant
 class BehaviourTest(@Suppress("unused") private val name: String, private val example: JsonObject) {
     private lateinit var db: PowerSyncDatabase
     private lateinit var lists: Lists
+    private lateinit var completion: Completion
 
     @Before
     fun seed() = runBlocking {
@@ -46,6 +48,7 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
         db.disconnectAndClear()
         val clock = Instant.parse(example.text("clock"))
         lists = Lists(db, clock = { clock })
+        completion = Completion(db, clock = { clock })
         val records = example.getValue("records").jsonObject
         db.writeTransaction { tx ->
             for (table in listOf("folders", "projects", "tags", "tasks", "task_tags")) {
@@ -60,8 +63,18 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
 
     @Test
     fun behaves() = runBlocking {
-        assumeTrue("The phone cannot complete tasks yet", "completes" !in example)
         val expected = example.getValue("expect").jsonObject
+        example["completes"]?.jsonPrimitive?.content?.let { completed ->
+            val before = tasks()
+            completion.complete(completed, confirmed = true)
+            assertEquals(expected.getValue("created").jsonArray.map { created(it.jsonObject) }.toSet(), (tasks() - before.keys).values.map(::created).toSet())
+
+            // Undoing it leaves everything as it was, but for tasks completed along with it; then it is done again.
+            val beneath = tasks().filterKeys { it in before && it != completed }
+            completion.undo(completed)
+            assertEquals(before + beneath, tasks())
+            completion.complete(completed, confirmed = true)
+        }
         for (perspective in expected.getValue("perspectives").jsonArray.map { it.jsonObject }) {
             val selected = perspective.getValue("selection").jsonArray.map { it.jsonPrimitive.content }.firstOrNull()
             val described = "${perspective.text("perspective")} with $selected selected"
@@ -94,9 +107,22 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
         }
     }
 
+    /** Every task by its id, as stored, with the links to its tags. */
+    private suspend fun tasks(): Map<String, JsonObject> =
+        db.getAll(
+            "SELECT json_object(${(listOf("id") + columns("tasks")).joinToString { "'$it', $it" }}, 'tags', " +
+                "(SELECT json_group_array(json_object('id', l.id, 'tag_id', l.tag_id)) FROM task_tags l WHERE l.task_id = t.id)) AS task FROM tasks t",
+        ) { Json.parseToJsonElement(it.getString("task")).jsonObject }.associateBy { it.text("id") }
+
+    /** The columns a created task is compared by (all that the fixtures list), and its tags in any order. */
+    private fun created(task: JsonObject): Map<String, Any?> =
+        listOf("id", "title", "note", "project_id", "parent_id", "defer_until", "due_at", "repeat_mode", "repeat_time_zone", "repeat_day").associateWith { task[it] } +
+            ("tags" to task.getValue("tags").jsonArray.toSet())
+
+    private fun columns(table: String) = AppSchema.tables.single { it.name == table }.columns.map { it.name }
+
     private fun insert(tx: ConnectionContext, table: String, row: JsonObject) {
-        val known = AppSchema.tables.single { it.name == table }.columns.map { it.name }
-        val values = row.filterKeys { it == "id" || it in known }.mapValues { (_, value) -> stored(value.jsonPrimitive) }
+        val values = row.filterKeys { it == "id" || it in columns(table) }.mapValues { (_, value) -> stored(value.jsonPrimitive) }
         tx.execute("INSERT INTO $table (${values.keys.joinToString()}) VALUES (${values.keys.joinToString { "?" }})", values.values.toList())
     }
 

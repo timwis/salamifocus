@@ -4,6 +4,7 @@ import android.app.Application
 import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
 import dev.salamifocus.data.AppSchema
+import dev.salamifocus.data.Completion
 import dev.salamifocus.data.Connector
 import dev.salamifocus.data.Lists
 import dev.salamifocus.data.RecordingUploadWorker
@@ -31,6 +32,7 @@ class SalamifocusApp : Application() {
     lateinit var database: PowerSyncDatabase
     lateinit var tasks: Tasks
     lateinit var lists: Lists
+    lateinit var completion: Completion
     lateinit var recordings: Recordings
     lateinit var recordingUploads: RecordingUploads
     val recordingState = MutableStateFlow<RecordingState>(RecordingState.Idle)
@@ -46,6 +48,7 @@ class SalamifocusApp : Application() {
         )
         tasks = Tasks(database)
         lists = Lists(database)
+        completion = Completion(database)
         recordings = Recordings(this, tasks)
         recordingUploads = RecordingUploads(database, recordings, sessions, api)
         // Listed now, before anything can start a new recording.

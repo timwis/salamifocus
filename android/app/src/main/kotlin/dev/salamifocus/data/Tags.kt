@@ -1,6 +1,15 @@
 package dev.salamifocus.data
 
+import com.powersync.db.SqlCursor
+import com.powersync.db.getString
+import kotlinx.serialization.json.Json
+
 // How tags nest and group tasks. This repeats domain/src/tags.ts.
+
+/** SQL for the ids of the tags on a task (aliased t), which [tagIds] reads from a column of that name. */
+const val TAG_IDS = "(SELECT json_group_array(tt.tag_id) FROM task_tags tt WHERE tt.task_id = t.id)"
+
+fun tagIds(row: SqlCursor): Set<String> = Json.decodeFromString(row.getString("tag_ids"))
 
 data class Tag(val id: String, val name: String, val parentId: String?, val position: String?)
 

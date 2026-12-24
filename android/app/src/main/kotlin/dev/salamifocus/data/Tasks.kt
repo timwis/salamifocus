@@ -119,6 +119,8 @@ val AppSchema = Schema(
 object OperationName {
     const val CAPTURE_TEXT = "capture_text"
     const val CAPTURE_VOICE = "capture_voice"
+    const val COMPLETE_TASK = "complete_task"
+    const val REOPEN_TASK = "reopen_task"
 }
 
 /** `at` is when the operation was performed, which can be long before it is written or uploaded. */
@@ -126,11 +128,16 @@ fun operationMetadata(op: String, opId: String = UUID.randomUUID().toString(), a
     buildJsonObject {
         put("op_id", opId)
         put("op", op)
-        put("at", timestamp.format(at))
+        put("at", at.stored())
     }.toString()
 
 // Always three fraction digits, like JavaScript's toISOString(), so stored times sort as text.
 private val timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+fun Instant.stored(): String = timestamp.format(this)
+
+/** Reads a stored time, whether this phone or the server wrote it. */
+fun storedTime(value: String): Instant = Instant.parse(value.replace(' ', 'T'))
 
 private val titleTime = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH)
 
@@ -177,7 +184,7 @@ class Tasks(private val db: PowerSyncDatabase) {
     suspend fun captureText(text: String): String {
         require(text.isNotBlank()) { "There is nothing to capture." }
         val taskId = UUID.randomUUID().toString()
-        val now = timestamp.format(Instant.now())
+        val now = Instant.now().stored()
         val metadata = operationMetadata(OperationName.CAPTURE_TEXT)
         db.writeTransaction { tx ->
             tx.execute(
@@ -200,7 +207,7 @@ class Tasks(private val db: PowerSyncDatabase) {
         db.writeTransaction { tx ->
             tx.getOptional("SELECT task_id FROM captures WHERE id = ?", listOf(captureId)) { it.getString("task_id") }
                 ?: UUID.randomUUID().toString().also { taskId ->
-                    val now = timestamp.format(capturedAt)
+                    val now = capturedAt.stored()
                     val metadata = operationMetadata(OperationName.CAPTURE_VOICE, at = capturedAt)
                     tx.execute(
                         "INSERT INTO tasks (id, title, created_at, _metadata) VALUES (?, ?, ?, ?)",

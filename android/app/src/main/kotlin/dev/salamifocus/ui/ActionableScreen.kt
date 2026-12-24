@@ -25,11 +25,12 @@ import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.data.Actionable
 import dev.salamifocus.data.FolderScope
+import dev.salamifocus.data.ListedTask
 import dev.salamifocus.data.UNTAGGED
 
 /** The tasks that can be worked on now in one part of the user's life, all of them or under one tag. */
 @Composable
-fun ActionableScreen(app: SalamifocusApp, scope: FolderScope, name: String) {
+fun ActionableScreen(app: SalamifocusApp, scope: FolderScope, name: String, onComplete: (ListedTask) -> Unit) {
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val list by remember(scope, chosen) { app.lists.actionable(scope, chosen) }.collectAsStateWithLifecycle(initialValue = null)
     BackHandler(enabled = chosen != null) { chosen = null }
@@ -41,7 +42,7 @@ fun ActionableScreen(app: SalamifocusApp, scope: FolderScope, name: String) {
             !actionable.designated -> Notice("No $name folder chosen. Choose one in Settings on the desktop.")
             else -> {
                 TagChoice(actionable, chosen, onChoose = { chosen = it })
-                if (actionable.groups.isEmpty()) Notice("Nothing available.") else TaskList(actionable.groups)
+                if (actionable.groups.isEmpty()) Notice("Nothing available.") else TaskList(actionable.groups, onComplete)
             }
         }
     }

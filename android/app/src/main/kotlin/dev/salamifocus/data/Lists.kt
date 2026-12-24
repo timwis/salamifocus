@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Duration
@@ -35,9 +34,6 @@ data class ListedTask(
     val overdue: Boolean,
     val repeats: Boolean,
 )
-
-/** Reads a stored time, whether this phone or the server wrote it. */
-fun storedTime(value: String): Instant = Instant.parse(value.replace(' ', 'T'))
 
 /**
  * The lists the phone shows, worked out from local data alone. Each is a flow that gives the list again when the data
@@ -99,17 +95,16 @@ class Lists(private val db: PowerSyncDatabase, private val clock: () -> Instant 
         return tx.getAll(
             "SELECT t.id, t.title, t.repeat_mode, p.name AS project_name, p.status AS project_status, $UNFINISHED_CHILDREN AS unfinished_children, " +
                 "$DEFERRED_UNTIL AS deferred_until, $DUE_BY AS due_by, " +
-                "(SELECT json_group_array(tt.tag_id) FROM task_tags tt WHERE tt.task_id = t.id) AS tag_ids " +
-                "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE $OPEN AND $condition ORDER BY t.created_at, t.id",
+                "$TAG_IDS AS tag_ids FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE $OPEN AND $condition ORDER BY t.created_at, t.id",
             parameters.toList(),
         ) { cursor ->
-            val tagIds = Json.decodeFromString<Set<String>>(cursor.getString("tag_ids"))
+            val carried = tagIds(cursor)
             TaskRow(
                 id = cursor.getString("id"),
                 title = cursor.getString("title"),
                 projectName = cursor.getStringOptional("project_name"),
                 projectStatus = cursor.getStringOptional("project_status"),
-                tags = tags.filter { it.id in tagIds },
+                tags = tags.filter { it.id in carried },
                 unfinishedChildren = cursor.getLong("unfinished_children"),
                 deferredUntil = cursor.getStringOptional("deferred_until")?.let(::storedTime),
                 dueBy = cursor.getStringOptional("due_by")?.let(::storedTime),

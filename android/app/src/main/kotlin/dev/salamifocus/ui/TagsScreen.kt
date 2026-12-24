@@ -21,11 +21,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.salamifocus.SalamifocusApp
+import dev.salamifocus.data.ListedTask
 import dev.salamifocus.data.PlacedTag
 
 /** The tag hierarchy. Opening a tag shows the unfinished tasks carrying it or any tag beneath it. */
 @Composable
-fun TagsScreen(app: SalamifocusApp) {
+fun TagsScreen(app: SalamifocusApp, onComplete: (ListedTask) -> Unit) {
     val tags by remember { app.lists.tags() }.collectAsStateWithLifecycle(initialValue = null)
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     // A tag deleted on another device while it is open goes back to the hierarchy.
@@ -38,7 +39,7 @@ fun TagsScreen(app: SalamifocusApp) {
         } else {
             ScreenHeader(app, tag.name, onBack = { opened = null })
             val groups by remember(tag.id) { app.lists.tagged(tag.id) }.collectAsStateWithLifecycle(initialValue = null)
-            groups?.let { if (it.isEmpty()) Notice("Nothing left to do here.") else TaskList(it) }
+            groups?.let { if (it.isEmpty()) Notice("Nothing left to do here.") else TaskList(it, onComplete) }
         }
     }
 }
