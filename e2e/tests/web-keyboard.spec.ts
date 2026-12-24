@@ -271,3 +271,34 @@ test('rows are compact, with the project, tags and dates in that order, grouped 
   const nameLeft = async (name: string) => (await sidebarItem(page, name).locator('.name').boundingBox())!.x;
   expect(await nameLeft(`Half asleep (${run})`)).toBeGreaterThan(await nameLeft(`@Potting bench (${run})`));
 });
+
+test('? shows the shortcuts over any region, and closing them goes back to it', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { projectId } = await phone.createProject(`Bicycle serviced (${run})`, { position: 'a7v5' });
+  const task = `Degrease the chain (${run})`;
+  const { taskId } = await phone.createTask(projectId, task);
+  await signInByKeyboard(page, `/projects/${projectId}`);
+  await expect(row(page, task)).toBeVisible();
+  const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+
+  await expect(sidebarItem(page, `Bicycle serviced (${run})`)).toBeFocused();
+  await press(page, '?');
+  await expect(shortcuts).toContainText('Capture to the Inbox');
+  await press(page, '?');
+  await expect(shortcuts).toBeHidden();
+  await expect(sidebarItem(page, `Bicycle serviced (${run})`)).toBeFocused();
+
+  // Keys pressed while reading them do nothing to the task behind.
+  await press(page, 'Tab', 'ArrowDown', '?', 'd', 'f', '1');
+  await expect(shortcuts).toBeVisible();
+  await press(page, 'Escape');
+  await expect(shortcuts).toBeHidden();
+  await expect(row(page, task)).toBeFocused();
+  expect((await server.history(taskId)).map((e) => e.operation)).toEqual(['create_task']);
+
+  // While typing, it is just a question mark.
+  await press(page, 'Enter', 'End');
+  await page.keyboard.type('?');
+  await expect(page.getByLabel('Title')).toHaveValue(`${task}?`);
+  await expect(shortcuts).toBeHidden();
+});

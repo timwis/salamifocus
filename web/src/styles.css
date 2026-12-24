@@ -760,17 +760,70 @@ header .capture-button {
   white-space: pre-wrap;
 }
 
-/* Settings, over whatever perspective is open */
-dialog.settings {
+/* Settings and the shortcut reference, over whatever perspective is open */
+dialog {
   width: min(28rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
 }
-dialog.settings h2 {
+dialog h2 {
   font-size: 1rem;
   margin: 0 0 0.75rem;
+}
+dialog.shortcuts {
+  width: min(64rem, calc(100vw - 2rem));
+}
+.shortcuts header {
+  justify-content: space-between;
+  padding: 0;
+  border: none;
+}
+.shortcuts h2 {
+  margin: 0;
+}
+.shortcut-groups {
+  columns: 26rem;
+  column-gap: 2rem;
+}
+/* Padding rather than a margin, which would be dropped at the top of the second column only. */
+.shortcut-groups section {
+  break-inside: avoid;
+  padding-top: 0.9rem;
+}
+.shortcuts h3 {
+  font-size: 0.85rem;
+  margin: 0 0 0.3rem;
+}
+.shortcuts dl {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.shortcuts dl > div {
+  display: grid;
+  grid-template-columns: 12.5rem 1fr;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+.shortcuts dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.shortcuts dd {
+  margin: 0;
+}
+kbd {
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.2rem;
+  padding: 0 0.35rem;
+  border: 1px solid #c7c7cc;
+  border-radius: 0.3rem;
+  background: var(--sidebar);
+  white-space: nowrap;
 }
 dialog.settings label {
   display: grid;

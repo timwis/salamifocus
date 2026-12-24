@@ -12,6 +12,7 @@ import { OrganisationProvider } from './projects/data.tsx';
 import { ProjectsPerspective } from './projects/ProjectsPerspective.tsx';
 import { signOut } from './session.ts';
 import { SettingsDialog } from './settings/Settings.tsx';
+import { ShortcutsDialog } from './Shortcuts.tsx';
 import { TagsProvider } from './tags/data.tsx';
 import { TagsPerspective } from './tags/TagsPerspective.tsx';
 import { SyncState } from './SyncState.tsx';
@@ -67,7 +68,7 @@ function switchTo(perspective: Perspective) {
 export function Shell() {
   const place = usePlace();
   const [capturing, setCapturing] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<'settings' | 'shortcuts' | null>(null);
   // The region focus was last in when something opened over the perspective, to go back to once it closes.
   const returnTo = useRef<Region | null>(null);
 
@@ -99,13 +100,13 @@ export function Shell() {
     if (!focusMoved) returnFocus();
   }
 
-  function openSettings() {
+  function openDialog(which: 'settings' | 'shortcuts') {
     rememberRegion();
-    setSettingsOpen(true);
+    setDialog(which);
   }
 
-  function closeSettings() {
-    flushSync(() => setSettingsOpen(false));
+  function closeDialog() {
+    flushSync(() => setDialog(null));
     returnFocus();
   }
 
@@ -117,9 +118,9 @@ export function Shell() {
         startCapture();
         return;
       }
-      if (event.key === ',') {
+      if (event.key === ',' || event.key === '?') {
         event.preventDefault();
-        openSettings();
+        openDialog(event.key === ',' ? 'settings' : 'shortcuts');
         return;
       }
       const perspective = perspectives.find((p) => p.key === event.key);
@@ -162,15 +163,11 @@ export function Shell() {
         >
           + Capture
         </button>
-        <button
-          type="button"
-          tabIndex={-1}
-          title="Settings (,)"
-          aria-keyshortcuts=","
-          // Keeps focus where it is, so closing the dialog returns there.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={openSettings}
-        >
+        {/* These keep focus where it is, so closing the dialog returns there. */}
+        <button type="button" tabIndex={-1} title="Keyboard shortcuts (?)" aria-keyshortcuts="?" onMouseDown={(event) => event.preventDefault()} onClick={() => openDialog('shortcuts')}>
+          Shortcuts
+        </button>
+        <button type="button" tabIndex={-1} title="Settings (,)" aria-keyshortcuts="," onMouseDown={(event) => event.preventDefault()} onClick={() => openDialog('settings')}>
           Settings
         </button>
         <button type="button" onClick={() => void signOut()}>
@@ -198,7 +195,8 @@ export function Shell() {
             )}
           </div>
           {capturing && <CaptureBox onClose={endCapture} />}
-          {settingsOpen && <SettingsDialog onClose={closeSettings} />}
+          {dialog === 'settings' && <SettingsDialog onClose={closeDialog} />}
+          {dialog === 'shortcuts' && <ShortcutsDialog onClose={closeDialog} />}
         </TagsProvider>
       </OrganisationProvider>
     </div>

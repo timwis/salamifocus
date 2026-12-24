@@ -1,6 +1,7 @@
 import { useQuery } from '@powersync/react';
 import { FolderScope, folderScopes, settingsId, tagPathSeparator } from '@salamifocus/domain';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { useModal } from '../modal.ts';
 import { useFolders } from '../projects/data.tsx';
 import { useTags } from '../tags/data.tsx';
 import { designateFolder, designatePeopleTag } from '../writes.ts';
@@ -35,18 +36,13 @@ export const scopeNames: Record<FolderScope, string> = { [FolderScope.personal]:
 /**
  * Chooses the folder each Actionable perspective shows, and the People tag
  * for Agendas. A choice is saved as soon as it is made; Escape or Done closes
- * the dialog and focus goes back where it was.
+ * the dialog.
  */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const folders = useFolders();
   const tags = useTags().placed;
   const settings = useSettings();
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
 
   // The choices are disabled until the settings have loaded, so focus goes to the first once they have.
   const loaded = settings !== null;
