@@ -1,5 +1,6 @@
 package dev.salamifocus
 
+import androidx.compose.ui.test.onAllNodesWithTag
 import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.assertTextEquals
@@ -291,6 +292,21 @@ class CaptureToInboxTest : SignedInTest() {
         compose.onNodeWithTag("go-inbox").performClick()
         waitForTask(title)
         compose.onNode(hasTestTag("play") and hasAnyAncestor(hasText(title))).assertExists()
+    }
+
+    @Test
+    fun theCaptureScreensInboxButtonOpensTheInboxWhicheverListWasLastShown() {
+        scenario?.close()
+        repeat(2) {
+            ActivityScenario.launch(CaptureActivity::class.java).use {
+                waitForText("Capture to Inbox")
+                compose.onNodeWithText("Inbox").performClick()
+                waitFor("The app never opened") { compose.onAllNodesWithTag("title").fetchSemanticsNodes().isNotEmpty() }
+            }
+            compose.onNodeWithTag("title").assertTextEquals("Inbox")
+            compose.onNodeWithTag("go-tags").performClick()
+            compose.onNodeWithTag("title").assertTextEquals("Tags")
+        }
     }
 
     @Test

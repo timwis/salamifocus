@@ -1,6 +1,5 @@
 package dev.salamifocus.ui
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.ReportDrawnWhen
@@ -48,7 +47,7 @@ class CaptureActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 CaptureScreen(app, onOpenInbox = {
-                    startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    startActivity(MainActivity.inbox(this))
                     finish()
                 })
             }

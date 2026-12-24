@@ -1,6 +1,9 @@
 package dev.salamifocus.ui
 
+import android.content.Intent
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -13,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.core.util.Consumer
 import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.data.FolderScope
@@ -39,6 +44,13 @@ fun HomeScreen(app: SalamifocusApp) {
     // Each keeps its place (a tag opened, text half typed) while another is shown.
     val kept = rememberSaveableStateHolder()
     BackHandler(enabled = destination != Destination.INBOX) { destination = Destination.INBOX }
+    val activity = LocalActivity.current as ComponentActivity
+    DisposableEffect(activity) {
+        // Only MainActivity.inbox reaches the app this way when it is already open.
+        val toInbox = Consumer<Intent> { destination = Destination.INBOX }
+        activity.addOnNewIntentListener(toInbox)
+        onDispose { activity.removeOnNewIntentListener(toInbox) }
+    }
     val completing = rememberCompleting(app)
     CompletingQuestion(completing)
     Scaffold(

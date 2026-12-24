@@ -93,7 +93,7 @@ class RecordActivity : ComponentActivity() {
                     },
                     onRecording = ::askToNotify,
                     onOpenInbox = {
-                        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        startActivity(MainActivity.inbox(this))
                         finish()
                     },
                 )

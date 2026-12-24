@@ -260,7 +260,7 @@ class RecordingService : Service() {
     }
 
     private fun notifyResult(title: String, text: String? = null, timeout: Long? = null) {
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 1, MainActivity.inbox(this), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle(title)
