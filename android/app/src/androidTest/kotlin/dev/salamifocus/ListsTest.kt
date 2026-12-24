@@ -2,19 +2,23 @@ package dev.salamifocus
 
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.powersync.db.getString
 import com.powersync.db.getStringOptional
 import dev.salamifocus.data.nameBasedId
 import dev.salamifocus.data.successorId
+import dev.salamifocus.ui.DOUBLE_TAP_MILLIS
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -114,17 +118,17 @@ class ListsTest : SignedInTest() {
         waitForRow("Water the plants $run", "Due Mon 5 Jan 2099")
         waitForNoRow("Send the forms $run")
         network("offline")
-        open("tasks", hasText("Ask for the forms $run"))
+        complete("Ask for the forms $run")
         waitForRow("Send the forms $run")
         waitForNoRow("Ask for the forms $run")
 
-        open("tasks", hasText("Water the plants $run"))
+        complete("Water the plants $run")
         waitForRow("Water the plants $run", "Due Thu 5 Feb 2099")
         waitForNoRow("Due Mon 5 Jan 2099")
         compose.onNodeWithText("Undo").performClick()
         waitForRow("Water the plants $run", "Due Mon 5 Jan 2099")
         waitForNoRow("Due Thu 5 Feb 2099")
-        open("tasks", hasText("Water the plants $run"))
+        complete("Water the plants $run")
         waitForRow("Water the plants $run", "Due Thu 5 Feb 2099")
 
         network("online")
@@ -146,19 +150,52 @@ class ListsTest : SignedInTest() {
         waitForRow("Charge the mower $run")
         waitForRow("Mow the lawn $run", "Due Mon 5 Jan 2099")
 
-        open("tasks", hasText("Mow the lawn $run"))
+        complete("Mow the lawn $run")
         waitForText("Complete “Mow the lawn $run” and 1 unfinished task beneath it?")
         compose.onNodeWithText("Cancel").performClick()
         waitForRow("Mow the lawn $run", "Due Mon 5 Jan 2099")
         assertEquals(setOf(lawn to false), named("Mow the lawn $run"))
 
-        open("tasks", hasText("Mow the lawn $run"))
+        complete("Mow the lawn $run")
         waitForText("Complete all")
         compose.onNodeWithText("Complete all").performClick()
         waitForRow("Mow the lawn $run", "Due Thu 5 Feb 2099")
         waitForPlacing(successorId(lawn))
         assertEquals(setOf(lawn to true, successorId(lawn) to false), named("Mow the lawn $run"))
         assertEquals(setOf(mower to true, nameBasedId("copy:${successorId(lawn)}:$mower") to false), named("Charge the mower $run"))
+    }
+
+    @Test
+    fun aDoubleTapCompletesOnlyTheTaskFirstTapped() {
+        val garden = web.createTag("Garden $run")
+        val home = web.createProject("Home $run")
+        web.createTask("Mow the lawn $run", home, garden)
+        val hedge = web.createTask("Trim the hedge $run", home, garden)
+        compose.onNodeWithTag("go-tags").performClick()
+        open("tags", hasText("Garden $run"))
+        waitForRow("Mow the lawn $run")
+        waitForRow("Trim the hedge $run")
+
+        // The list has closed up by the second tap, so it lands on the next task. One gesture, to be quick enough.
+        val list = compose.onNodeWithTag("tasks").fetchSemanticsNode().boundsInRoot
+        val (lawnRow, hedgeRow) = listOf("Mow the lawn $run", "Trim the hedge $run").map {
+            compose.onNode(hasText(it) and isToggleable()).fetchSemanticsNode().boundsInRoot.center - list.topLeft
+        }
+        compose.onNodeWithTag("tasks").performTouchInput {
+            click(lawnRow)
+            click(hedgeRow)
+        }
+        waitForNoRow("Mow the lawn $run")
+        assertEquals(setOf(hedge to false), named("Trim the hedge $run"))
+
+        complete("Trim the hedge $run")
+        waitForText("Nothing left to do here.")
+    }
+
+    /** Taps a task, long enough after the last tap not to be a double tap. */
+    private fun complete(title: String) {
+        Thread.sleep(DOUBLE_TAP_MILLIS)
+        open("tasks", hasText(title))
     }
 
     /** Makes a task due at 17:00 on 5 January 2099 and on the 5th of each month after. */

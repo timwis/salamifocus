@@ -1,5 +1,6 @@
 package dev.salamifocus.ui
 
+import android.os.SystemClock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -21,6 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
+/** A tap this soon after another is taken for the end of a double tap. */
+const val DOUBLE_TAP_MILLIS = 500L
+
 /**
  * Completes the tasks tapped in a list. One with unfinished tasks beneath it is asked about first; any other is
  * completed at once, with a moment to undo it, since a tap is easily made by accident.
@@ -32,6 +36,16 @@ class Completing(private val app: SalamifocusApp, private val screen: CoroutineS
     val messages = SnackbarHostState()
     var question by mutableStateOf<Question?>(null)
         private set
+
+    private var lastTap = 0L
+
+    /** Completes a tapped task. The list closes up over it, so the second tap of a double tap lands on the next one and is ignored. */
+    fun tap(task: ListedTask) {
+        val now = SystemClock.uptimeMillis()
+        val doubleTap = now - lastTap < DOUBLE_TAP_MILLIS
+        lastTap = now
+        if (!doubleTap) complete(task)
+    }
 
     fun complete(task: ListedTask, confirmed: Boolean = false) {
         question = null

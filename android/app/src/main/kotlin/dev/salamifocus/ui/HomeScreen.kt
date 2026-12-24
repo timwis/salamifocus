@@ -24,7 +24,6 @@ import androidx.compose.ui.res.painterResource
 import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
 import dev.salamifocus.data.FolderScope
-import dev.salamifocus.data.ListedTask
 
 private enum class Destination(val label: String, @param:DrawableRes val icon: Int) {
     INBOX("Inbox", R.drawable.ic_inbox),
@@ -42,7 +41,6 @@ fun HomeScreen(app: SalamifocusApp) {
     BackHandler(enabled = destination != Destination.INBOX) { destination = Destination.INBOX }
     val completing = rememberCompleting(app)
     CompletingQuestion(completing)
-    val onComplete = { task: ListedTask -> completing.complete(task) }
     Scaffold(
         snackbarHost = { SnackbarHost(completing.messages) },
         bottomBar = {
@@ -63,9 +61,9 @@ fun HomeScreen(app: SalamifocusApp) {
             kept.SaveableStateProvider(destination) {
                 when (destination) {
                     Destination.INBOX -> InboxScreen(app)
-                    Destination.PERSONAL -> ActionableScreen(app, FolderScope.PERSONAL, destination.label, onComplete)
-                    Destination.WORK -> ActionableScreen(app, FolderScope.WORK, destination.label, onComplete)
-                    Destination.TAGS -> TagsScreen(app, onComplete)
+                    Destination.PERSONAL -> ActionableScreen(app, FolderScope.PERSONAL, destination.label, completing::tap)
+                    Destination.WORK -> ActionableScreen(app, FolderScope.WORK, destination.label, completing::tap)
+                    Destination.TAGS -> TagsScreen(app, completing::tap)
                 }
             }
         }
