@@ -170,11 +170,13 @@ export function Outline({
   // Rows change when a defer or due date passes, with nothing in the data changing.
   const now = useNow(groups.flatMap((g) => [g.project?.deferUntil, g.project?.dueAt, ...g.tasks.flatMap((t) => [t.deferredUntil, t.dueBy])]));
 
-  // The task or project being edited can disappear, for example when another device completes it.
-  const editedTaskGone = (editing?.mode === 'task' || editing?.mode === 'project') && !rows.some((r) => r.key === editing.rowKey);
+  // The task or project being edited, or the group a task is being added to, can disappear, for example when another
+  // device completes it.
+  const editedGone =
+    editing !== null && !(editing.mode === 'draft' ? groups.some((g) => g.id === editing.groupId) : rows.some((r) => r.key === editing.rowKey));
   useEffect(() => {
-    if (editedTaskGone) setEditing(null);
-  }, [editedTaskGone]);
+    if (editedGone) setEditing(null);
+  }, [editedGone]);
   // So can the row a question is about, which takes the question with it.
   const askedRowGone = asking !== null && !rows.some((r) => r.key === asking.rowKey);
   useEffect(() => {

@@ -122,3 +122,44 @@ test('Tab goes from one region to the next, however long the outline', async ({ 
   await press(page, 'Tab', 'Tab');
   await expect(row(page, `Catalogue shelf 49 (${run})`)).toBeFocused();
 });
+
+test('when what is being named or added to disappears, focus goes to the next row and every region is still in reach', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const [spinning, dyeing, felting, knitting] = ['Spinning', 'Dyeing', 'Felting', 'Knitting'].map((name) => `${name} (${run})`) as [string, string, string, string];
+  const ids: Record<string, string> = {};
+  const { folderId } = await phone.createFolder(`Wool (${run})`, { position: 'a7y' });
+  for (const [i, name] of [spinning, dyeing, felting, knitting].entries()) ids[name] = (await phone.createProject(name, { folderId, position: `a${i}` })).projectId;
+  const { taskId } = await phone.createTask(ids[spinning]!, `Card the wool (${run})`);
+  await signInByKeyboard(page, `/projects/${ids[spinning]},${ids[knitting]}`);
+  await expect(row(page, `Card the wool (${run})`)).toBeVisible();
+
+  // Adding a task to a project that the phone completes.
+  await press(page, 'Tab', 'ArrowDown', 'n');
+  await expect(page.getByLabel('New task title')).toBeFocused();
+  await page.keyboard.type('Oil the whee');
+  await phone.complete(taskId);
+  await phone.completeProject(ids[spinning]!);
+  await expect(outline(page).getByRole('heading', { name: knitting })).toBeFocused();
+  await press(page, 'n');
+  await page.keyboard.type(`Wind the yarn (${run})`);
+  await press(page, 'Enter', 'Escape');
+  await expect(row(page, `Wind the yarn (${run})`)).toBeFocused();
+
+  // Adding a project after one that the phone drops.
+  await press(page, 'Shift+Tab');
+  await expect(sidebarItem(page, dyeing)).toBeFocused();
+  await press(page, 'n');
+  await expect(page.getByLabel('New project name')).toBeFocused();
+  await phone.dropProject(ids[dyeing]!);
+  await expect(sidebarItem(page, felting)).toBeFocused();
+
+  // Renaming a project that the phone drops.
+  await press(page, 'Enter');
+  await expect(page.getByLabel('Name')).toBeFocused();
+  await phone.dropProject(ids[felting]!);
+  await expect(sidebarItem(page, knitting)).toBeFocused();
+  await press(page, 'Tab');
+  await expect(row(page, `Wind the yarn (${run})`)).toBeFocused();
+  await press(page, 'Shift+Tab');
+  await expect(sidebarItem(page, knitting)).toBeFocused();
+});

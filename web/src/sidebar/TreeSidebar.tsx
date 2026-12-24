@@ -119,6 +119,12 @@ export function TreeSidebar<N extends TreeNode>(props: TreeSidebarProps<N>) {
   const [asking, setAsking] = useState<{ id: string; question: Question } | null>(null);
   const focusKey = asking ? PROMPT : editing?.mode === 'create' ? 'draft' : (current.key ?? EMPTY);
   const roving = useRovingFocus<HTMLUListElement>(focusKey);
+  // The item being renamed, or the one a new item is being added after, can disappear, for example when another device drops it.
+  const besideId = editing?.mode === 'rename' ? editing.id : (editing?.afterKey ?? null);
+  const editedGone = besideId !== null && !rows.some((r) => r.node.id === besideId);
+  useEffect(() => {
+    if (editedGone) setEditing(null);
+  }, [editedGone]);
   // The item a question is about can disappear, which takes the question with it.
   const askedGone = asking !== null && !rows.some((r) => r.node.id === asking.id);
   useEffect(() => {
