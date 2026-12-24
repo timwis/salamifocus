@@ -81,7 +81,7 @@ test('H shows what was captured, exactly, and each change since with its values,
 
 test('changes made together are one entry, and a task that was not captured has no original', async ({ page }) => {
   const phone = await SimulatedDevice.signIn('android');
-  const name = `Errands (${run})`;
+  const name = `Lighting (${run})`;
   await phone.createTag(name, { position: 'a8i' });
   await signIn(page);
   await page.keyboard.press('3');
