@@ -41,8 +41,8 @@ fun List<PlacedTag>.branch(tagId: String): List<PlacedTag> {
     return listOf(this[start]) + drop(start + 1).takeWhile { it.depth > this[start].depth }
 }
 
-/** Tasks shown together under a tag. */
-data class TaskGroup(val tag: PlacedTag, val tasks: List<ListedTask>)
+/** Tasks shown together under a tag, or, with none, those that have no tag. */
+data class TaskGroup(val tag: PlacedTag?, val tasks: List<ListedTask>)
 
 /** One group per tag that has tasks. A task with several of the tags appears under each; every appearance is the same task. */
 fun groupByTag(tags: List<PlacedTag>, tasks: List<ListedTask>): List<TaskGroup> =

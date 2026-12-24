@@ -75,6 +75,13 @@ val AppSchema = Schema(
             options = synced,
         ),
         Table(
+            name = "folders",
+            columns = listOf(Column.text("name"), Column.text("parent_id"), Column.text("deleted_at")),
+            options = synced,
+        ),
+        // A single row, created by the server.
+        Table(name = "settings", columns = listOf(Column.text("personal_folder_id"), Column.text("work_folder_id")), options = synced),
+        Table(
             name = "captures",
             columns = listOf(Column.text("task_id"), Column.text("text"), Column.text("recording_type"), Column.text("captured_at")),
             // Indexed by task, since the Inbox looks up each task's recording.

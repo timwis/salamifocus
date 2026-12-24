@@ -4,9 +4,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
+import com.powersync.db.internal.ConnectionContext
 import dev.salamifocus.data.AppSchema
+import dev.salamifocus.data.FolderScope
 import dev.salamifocus.data.Lists
 import dev.salamifocus.data.TaskGroup
+import dev.salamifocus.data.UNTAGGED
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,13 +48,10 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
         lists = Lists(db, clock = { clock })
         val records = example.getValue("records").jsonObject
         db.writeTransaction { tx ->
-            for (table in listOf("projects", "tags", "tasks", "task_tags")) {
-                val known = AppSchema.tables.single { it.name == table }.columns.map { it.name }
-                for (row in records[table]?.jsonArray.orEmpty()) {
-                    val values = row.jsonObject.filterKeys { it == "id" || it in known }.mapValues { (_, value) -> stored(value.jsonPrimitive) }
-                    tx.execute("INSERT INTO $table (${values.keys.joinToString()}) VALUES (${values.keys.joinToString { "?" }})", values.values.toList())
-                }
+            for (table in listOf("folders", "projects", "tags", "tasks", "task_tags")) {
+                for (row in records[table]?.jsonArray.orEmpty()) insert(tx, table, row.jsonObject)
             }
+            insert(tx, "settings", JsonObject(records["settings"]?.jsonObject.orEmpty() + ("id" to JsonPrimitive("settings"))))
         }
     }
 
@@ -63,14 +64,23 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
         val expected = example.getValue("expect").jsonObject
         for (perspective in expected.getValue("perspectives").jsonArray.map { it.jsonObject }) {
             val selected = perspective.getValue("selection").jsonArray.map { it.jsonPrimitive.content }.firstOrNull()
+            val described = "${perspective.text("perspective")} with $selected selected"
             val shown = when (perspective.text("perspective")) {
-                "tags" -> if (perspective["visibility"] in listOf(null, JsonPrimitive("remaining"))) lists.tagged(selected!!).first().map(::ids) else continue
+                "tags" -> if (perspective["visibility"] in listOf(null, JsonPrimitive("remaining"))) lists.tagged(selected!!).first() else continue
+                "personal", "work" -> {
+                    val actionable = lists.actionable(FolderScope.valueOf(perspective.text("perspective").uppercase()), selected).first()
+                    val sidebar = actionable.tags.map { it.id to it.depth } + if (actionable.untagged) listOf(UNTAGGED to 1) else emptyList()
+                    perspective["sidebar"]?.let { expected ->
+                        assertEquals("tags to choose in $described", expected.jsonArray.map { it.jsonObject.text("id") to it.jsonObject.getValue("depth").jsonPrimitive.int }, sidebar)
+                    }
+                    actionable.groups
+                }
                 else -> continue
             }
             val groups = perspective.getValue("groups").jsonArray.map { group ->
                 group.jsonObject.text("id") to group.jsonObject.getValue("tasks").jsonArray.map { it.jsonObject.text("id") }
             }
-            assertEquals("${perspective.text("perspective")} with $selected selected", groups, shown)
+            assertEquals(described, groups, shown.map(::ids))
         }
 
         // The phone shows every unfinished task under its tags, so one tag on them all shows the availability of each.
@@ -84,7 +94,13 @@ class BehaviourTest(@Suppress("unused") private val name: String, private val ex
         }
     }
 
-    private fun ids(group: TaskGroup) = group.tag.id to group.tasks.map { it.id }
+    private fun insert(tx: ConnectionContext, table: String, row: JsonObject) {
+        val known = AppSchema.tables.single { it.name == table }.columns.map { it.name }
+        val values = row.filterKeys { it == "id" || it in known }.mapValues { (_, value) -> stored(value.jsonPrimitive) }
+        tx.execute("INSERT INTO $table (${values.keys.joinToString()}) VALUES (${values.keys.joinToString { "?" }})", values.values.toList())
+    }
+
+    private fun ids(group: TaskGroup) = (group.tag?.id ?: UNTAGGED) to group.tasks.map { it.id }
 
     private fun stored(value: JsonPrimitive): Any? = when {
         value is JsonNull -> null

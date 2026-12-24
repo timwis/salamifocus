@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import dev.salamifocus.data.ListedTask
 import dev.salamifocus.data.PlacedTag
 import dev.salamifocus.data.TaskGroup
+import dev.salamifocus.data.UNTAGGED
 import dev.salamifocus.data.Unavailable
 
 /** Tasks under headings that show each tag's full path and stay in view while its tasks scroll. */
@@ -29,15 +30,16 @@ import dev.salamifocus.data.Unavailable
 fun TaskList(groups: List<TaskGroup>, modifier: Modifier = Modifier) {
     LazyColumn(modifier = modifier.fillMaxWidth().testTag("tasks")) {
         groups.forEach { (tag, tasks) ->
-            stickyHeader(key = tag.id) {
+            val group = tag?.id ?: UNTAGGED
+            stickyHeader(key = group) {
                 Text(
-                    tag.path.joinToString(" : "),
+                    tag?.path?.joinToString(" : ") ?: "Untagged",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
                 )
             }
-            items(tasks, key = { "${tag.id}/${it.id}" }) { task ->
+            items(tasks, key = { "$group/${it.id}" }) { task ->
                 TaskRow(task, tag, modifier = Modifier.animateItem())
             }
         }
@@ -45,7 +47,7 @@ fun TaskList(groups: List<TaskGroup>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TaskRow(task: ListedTask, under: PlacedTag, modifier: Modifier) {
+private fun TaskRow(task: ListedTask, under: PlacedTag?, modifier: Modifier) {
     Column(modifier = modifier) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -59,7 +61,7 @@ private fun TaskRow(task: ListedTask, under: PlacedTag, modifier: Modifier) {
 
 /** What holds a task back, its dates, its project, and its tags besides the one it is listed under. */
 @Composable
-private fun details(task: ListedTask, under: PlacedTag): AnnotatedString {
+private fun details(task: ListedTask, under: PlacedTag?): AnnotatedString {
     val overdue = SpanStyle(color = MaterialTheme.colorScheme.error)
     val parts = buildList {
         task.unavailable.forEach { reason ->
@@ -75,7 +77,7 @@ private fun details(task: ListedTask, under: PlacedTag): AnnotatedString {
         }
         if (task.repeats) add(AnnotatedString("Repeats monthly"))
         task.projectName?.let { add(AnnotatedString(it)) }
-        val others = task.tags.filter { it.id != under.id }
+        val others = task.tags.filter { it.id != under?.id }
         if (others.isNotEmpty()) add(AnnotatedString(others.joinToString { it.name }))
     }
     return buildAnnotatedString {

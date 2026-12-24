@@ -58,6 +58,16 @@ class Lists(private val db: PowerSyncDatabase, private val clock: () -> Instant 
             branch to readTasks(tx, "t.id IN (SELECT tt.task_id FROM task_tags tt WHERE tt.tag_id IN (SELECT value FROM json_each(?)))", ids)
         }) { branch, tasks -> groupByTag(branch, tasks) }
 
+    /** What an Actionable perspective shows, with a tag [chosen], [UNTAGGED], or null for everything. */
+    fun actionable(scope: FolderScope, chosen: String?): Flow<Actionable> =
+        watch({ tx ->
+            val designated = tx.getOptional("SELECT ${scope.column} IS NOT NULL AS designated FROM settings", emptyList()) { it.getLong("designated") != 0L }
+            val inFolder = "t.project_id IN (SELECT pr.id FROM projects pr WHERE pr.deleted_at IS NULL AND pr.folder_id IN (" +
+                "WITH RECURSIVE inside(id) AS (SELECT f.id FROM folders f JOIN settings s ON s.${scope.column} = f.id WHERE f.deleted_at IS NULL " +
+                "UNION SELECT f.id FROM folders f JOIN inside ON f.parent_id = inside.id WHERE f.deleted_at IS NULL) SELECT id FROM inside))"
+            (designated to readTags(tx)) to readTasks(tx, inFolder)
+        }) { (designated, tags), tasks -> actionable(designated, tags, chosen, tasks.filter { it.unavailable.isEmpty() }) }
+
     /** What [view] makes of the tasks [read] finds, and of whatever else it read along with them. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun <R, T> watch(read: (ConnectionContext) -> Pair<R, List<TaskRow>>, view: (R, List<ListedTask>) -> T): Flow<T> =
@@ -134,6 +144,6 @@ class Lists(private val db: PowerSyncDatabase, private val clock: () -> Instant 
     }
 
     private companion object {
-        val TABLES = setOf("tasks", "projects", "tags", "task_tags")
+        val TABLES = setOf("tasks", "projects", "folders", "tags", "task_tags", "settings")
     }
 }

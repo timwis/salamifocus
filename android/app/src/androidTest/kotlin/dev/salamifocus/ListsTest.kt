@@ -3,6 +3,7 @@ package dev.salamifocus
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -55,6 +56,41 @@ class ListsTest : SignedInTest() {
         compose.onNodeWithTag("title").assertTextEquals("Inbox")
     }
 
+    @Test
+    fun personalShowsOnlyWhatCanBeDoneNowInItsFolderAndNarrowsToATag() {
+        val personal = web.createFolder("Personal $run")
+        val nested = web.createFolder("House $run", personal)
+        web.change("designate_folder", "settings", SETTINGS, "personal_folder_id" to personal)
+        val errands = web.createTag("Errands $run")
+        val phone = web.createTag("Phone $run")
+        val home = web.createProject("Home $run", nested)
+        val elsewhere = web.createProject("Elsewhere $run")
+        web.createTask("Buy stamps $run", home, errands)
+        web.createTask("Write to the bank $run", home)
+        web.createTask("Buy toner $run", elsewhere, errands)
+        val report = web.createTask("Send the forms $run", home, phone)
+        web.createTask("Ask for the forms $run", home, phone, parentId = report)
+        val parcel = web.createTask("Collect the parcel $run", home, errands)
+        web.change("defer_task", "tasks", parcel, "defer_until" to Instant.now().plusSeconds(20).toString())
+
+        compose.onNodeWithTag("go-personal").performClick()
+        waitForRow("Buy stamps $run", "Home $run")
+        waitForRow("Ask for the forms $run")
+        waitForRow("Untagged")
+        waitForRow("Write to the bank $run")
+        waitForNoRow("Send the forms $run")
+        waitForNoRow("Buy toner $run")
+        waitForNoRow("Collect the parcel $run")
+
+        compose.onNodeWithTag("choose-tag").performClick()
+        compose.onNode(hasText("Errands $run") and hasClickAction()).performClick()
+        waitForNoRow("Ask for the forms $run")
+        // It joins the list when its date arrives, with nothing else changing.
+        network("offline")
+        waitForRow("Collect the parcel $run")
+        waitForRow("Buy stamps $run")
+    }
+
     private fun open(list: String, row: SemanticsMatcher) {
         waitFor("Nothing to open in $list") { compose.scrollToRow(list, row) }
         compose.onNode(row and hasAnyAncestor(hasTestTag(list))).performClick()
@@ -68,4 +104,9 @@ class ListsTest : SignedInTest() {
 
     private fun waitForNoRow(text: String) =
         waitFor("\"$text\" stayed in the list") { !compose.scrollToRow("tasks", hasText(text, substring = true)) }
+
+    private companion object {
+        /** The id of the settings row (settingsId in domain/src/settings.ts). */
+        const val SETTINGS = "00000000-0000-4000-8000-000000000001"
+    }
 }

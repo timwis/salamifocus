@@ -48,6 +48,9 @@ class SimulatedWebClient private constructor(private val serverUrl: String, priv
     fun createTag(name: String, parentId: String? = null): String =
         create("create_tag", "tags", mapOf("name" to name, "position" to "a0") + ofNotNull("parent_id" to parentId))
 
+    fun createFolder(name: String, parentId: String? = null): String =
+        create("create_folder", "folders", mapOf("name" to name, "position" to "a0") + ofNotNull("parent_id" to parentId))
+
     fun createProject(name: String, folderId: String? = null): String =
         create("create_project", "projects", mapOf("name" to name, "kind" to "project", "position" to "a0") + ofNotNull("folder_id" to folderId))
 

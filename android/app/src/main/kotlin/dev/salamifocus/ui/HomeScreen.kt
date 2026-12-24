@@ -21,9 +21,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import dev.salamifocus.R
 import dev.salamifocus.SalamifocusApp
+import dev.salamifocus.data.FolderScope
 
 private enum class Destination(val label: String, @param:DrawableRes val icon: Int) {
     INBOX("Inbox", R.drawable.ic_inbox),
+    PERSONAL("Personal", R.drawable.ic_personal),
+    WORK("Work", R.drawable.ic_work),
     TAGS("Tags", R.drawable.ic_tag),
 }
 
@@ -53,6 +56,8 @@ fun HomeScreen(app: SalamifocusApp) {
             kept.SaveableStateProvider(destination) {
                 when (destination) {
                     Destination.INBOX -> InboxScreen(app)
+                    Destination.PERSONAL -> ActionableScreen(app, FolderScope.PERSONAL, destination.label)
+                    Destination.WORK -> ActionableScreen(app, FolderScope.WORK, destination.label)
                     Destination.TAGS -> TagsScreen(app)
                 }
             }
