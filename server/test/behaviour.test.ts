@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { untaggedId, type TagNode } from '@salamifocus/domain';
-import { loadScenarios, ownForecast, seed, type Example, type ExpectedPerspective, type Ids } from './behaviour.ts';
-import { createHarness, type Harness } from './harness.ts';
+import { OperationName, untaggedId, type TagNode } from '@salamifocus/domain';
+import { comparable, expectedCreated, loadScenarios, ownForecast, seed, type Example, type ExpectedPerspective, type Ids } from './behaviour.ts';
+import { createHarness, request, type Harness } from './harness.ts';
 
 let h: Harness;
 before(async () => {
@@ -68,6 +68,14 @@ for (const { scenario, file, examples } of loadScenarios()) {
         h.clock.set(new Date(example.clock));
         const ids = await seed(h.sql, example);
 
+        if (example.completes) {
+          const { outcome } = await h.application.execute(request(OperationName.completeTask, { taskId: ids.uuid(example.completes), completedAt: example.clock }));
+          assert.equal(outcome, 'applied');
+          const all = ids.all;
+          const created = await h.sql`SELECT * FROM tasks WHERE project_id IN ${h.sql(all)} AND id NOT IN ${h.sql(all)}`;
+          const links = await h.sql`SELECT * FROM task_tags WHERE task_id NOT IN ${h.sql(all)}`;
+          assert.deepEqual(comparable([...created], [...links], ids), expectedCreated(example, ids));
+        }
         for (const [task, reasons] of Object.entries(example.expect.unavailable)) {
           assert.deepEqual((await h.application.task(ids.uuid(task)))?.unavailable, reasons, `availability of ${task}`);
         }

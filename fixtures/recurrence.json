@@ -1,0 +1,785 @@
+{
+  "scenario": "Repeating tasks",
+  "description": "Completing a task that repeats monthly creates its next occurrence. Every client works it out for itself, so that it shows at once and offline, and all of them must arrive at the same ids and dates as the server (ADR 0006). The ids are name-based UUIDs made from the ids of the completed task, the tasks beneath it and its tags, so those are UUIDs here.",
+  "examples": [
+    {
+      "name": "The next occurrence keeps the title, note, tags and rule but not the flag, and has an unfinished copy of each task beneath it that was not dropped",
+      "clock": "2027-01-30T10:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "house",
+            "name": "Look after the house",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tags": [
+          {
+            "id": "7a600000-0000-4000-8000-000000000001",
+            "name": "@Home",
+            "parent_id": null,
+            "position": "a0"
+          },
+          {
+            "id": "7a600000-0000-4000-8000-000000000002",
+            "name": "@Errands",
+            "parent_id": null,
+            "position": "a1"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000001",
+            "title": "Service the heating",
+            "project_id": "house",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "note": "The manual is in the loft",
+            "flagged": true,
+            "defer_until": "2027-01-24T00:00:00.000Z",
+            "due_at": "2027-01-31T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000002",
+            "title": "Buy a filter",
+            "project_id": "house",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000001",
+            "position": "a1",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "defer_until": "2027-01-26T00:00:00.000Z"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000003",
+            "title": "Measure the old filter",
+            "project_id": "house",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000002",
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2027-01-25T17:00:00.000Z"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000004",
+            "title": "Turn the heating off",
+            "project_id": "house",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000001",
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "completed_at": "2027-01-29T09:00:00.000Z"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000005",
+            "title": "Bleed the radiators",
+            "project_id": "house",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000001",
+            "position": "a2",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "dropped_at": "2027-01-29T09:00:00.000Z"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000006",
+            "title": "Find the radiator key",
+            "project_id": "house",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000005",
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z"
+          }
+        ],
+        "task_tags": [
+          {
+            "id": "heating-home",
+            "task_id": "7a5c0000-0000-4000-8000-000000000001",
+            "tag_id": "7a600000-0000-4000-8000-000000000001"
+          },
+          {
+            "id": "heating-errands",
+            "task_id": "7a5c0000-0000-4000-8000-000000000001",
+            "tag_id": "7a600000-0000-4000-8000-000000000002"
+          },
+          {
+            "id": "filter-errands",
+            "task_id": "7a5c0000-0000-4000-8000-000000000002",
+            "tag_id": "7a600000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000001",
+      "expect": {
+        "created": [
+          {
+            "id": "563ecc1c-d782-56a9-aa08-989f30f813d5",
+            "title": "Service the heating",
+            "note": "The manual is in the loft",
+            "project_id": "house",
+            "parent_id": null,
+            "defer_until": "2027-02-21T00:00:00.000Z",
+            "due_at": "2027-02-28T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 31,
+            "tags": [
+              {
+                "id": "3117dade-5a02-579d-9498-41f8e11a374d",
+                "tag_id": "7a600000-0000-4000-8000-000000000001"
+              },
+              {
+                "id": "64f50635-5cce-592f-98e1-779321aef38d",
+                "tag_id": "7a600000-0000-4000-8000-000000000002"
+              }
+            ]
+          },
+          {
+            "id": "540d5d7f-10f9-587e-b493-38ffa9359663",
+            "title": "Turn the heating off",
+            "note": "",
+            "project_id": "house",
+            "parent_id": "563ecc1c-d782-56a9-aa08-989f30f813d5",
+            "defer_until": null,
+            "due_at": null,
+            "repeat_mode": null,
+            "repeat_time_zone": null,
+            "repeat_day": null,
+            "tags": []
+          },
+          {
+            "id": "09306366-e4a1-527d-ac3c-dc1b19b42ceb",
+            "title": "Buy a filter",
+            "note": "",
+            "project_id": "house",
+            "parent_id": "563ecc1c-d782-56a9-aa08-989f30f813d5",
+            "defer_until": "2027-02-23T00:00:00.000Z",
+            "due_at": null,
+            "repeat_mode": null,
+            "repeat_time_zone": null,
+            "repeat_day": null,
+            "tags": [
+              {
+                "id": "9e79f26b-8d31-591b-9edd-d4677e355540",
+                "tag_id": "7a600000-0000-4000-8000-000000000002"
+              }
+            ]
+          },
+          {
+            "id": "a9b98929-3b26-5b79-b3e4-a84638e41d80",
+            "title": "Measure the old filter",
+            "note": "",
+            "project_id": "house",
+            "parent_id": "09306366-e4a1-527d-ac3c-dc1b19b42ceb",
+            "defer_until": null,
+            "due_at": "2027-02-22T17:00:00.000Z",
+            "repeat_mode": null,
+            "repeat_time_zone": null,
+            "repeat_day": null,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "563ecc1c-d782-56a9-aa08-989f30f813d5": [
+            "blocked",
+            "deferred"
+          ],
+          "09306366-e4a1-527d-ac3c-dc1b19b42ceb": [
+            "blocked",
+            "deferred"
+          ]
+        },
+        "perspectives": [
+          {
+            "perspective": "tags",
+            "selection": [
+              "7a600000-0000-4000-8000-000000000002"
+            ],
+            "groups": [
+              {
+                "id": "7a600000-0000-4000-8000-000000000002",
+                "tasks": [
+                  {
+                    "id": "09306366-e4a1-527d-ac3c-dc1b19b42ceb",
+                    "depth": 1
+                  },
+                  {
+                    "id": "563ecc1c-d782-56a9-aa08-989f30f813d5",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "perspective": "tags",
+            "selection": [
+              "7a600000-0000-4000-8000-000000000001"
+            ],
+            "groups": [
+              {
+                "id": "7a600000-0000-4000-8000-000000000001",
+                "tasks": [
+                  {
+                    "id": "563ecc1c-d782-56a9-aa08-989f30f813d5",
+                    "depth": 1
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "After a shorter month, a fixed schedule goes back to the day it remembers",
+      "clock": "2027-02-27T10:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000011",
+            "title": "Send the invoices",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2027-02-28T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 31
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000011",
+      "expect": {
+        "created": [
+          {
+            "id": "e1f34652-746b-5c84-be99-754241a6496e",
+            "title": "Send the invoices",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": null,
+            "due_at": "2027-03-31T16:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 31,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "e1f34652-746b-5c84-be99-754241a6496e": []
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "Moved off the day it remembers, a fixed schedule falls on the new day",
+      "clock": "2027-03-14T10:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000012",
+            "title": "Send the invoices",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2027-03-15T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 31
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000012",
+      "expect": {
+        "created": [
+          {
+            "id": "d370f54d-761b-5df0-ae27-608163e5d76f",
+            "title": "Send the invoices",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": null,
+            "due_at": "2027-04-15T16:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 15,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "d370f54d-761b-5df0-ae27-608163e5d76f": []
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "Done months late, a fixed schedule skips the missed months, at the same time of day after the clocks change",
+      "clock": "2027-01-20T10:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000013",
+            "title": "Pay the rent",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2026-10-15T16:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000013",
+      "expect": {
+        "created": [
+          {
+            "id": "06b96cf1-a5e1-56cd-a852-b96eefb6b8f1",
+            "title": "Pay the rent",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": null,
+            "due_at": "2027-02-15T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 15,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "06b96cf1-a5e1-56cd-a852-b96eefb6b8f1": []
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "Done early, a fixed schedule still moves on a month",
+      "clock": "2026-10-01T10:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000014",
+            "title": "Pay the rent",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2026-11-15T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000014",
+      "expect": {
+        "created": [
+          {
+            "id": "0f105f5c-1028-508c-96d1-f613be7e3a4f",
+            "title": "Pay the rent",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": null,
+            "due_at": "2026-12-15T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 15,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "0f105f5c-1028-508c-96d1-f613be7e3a4f": []
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "After completion, it falls a month after the day it was done, which is counted in the rule’s time zone (already the 2nd in Auckland)",
+      "clock": "2026-12-01T12:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000015",
+            "title": "Water the plants",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "defer_until": "2026-11-17T11:00:00.000Z",
+            "due_at": "2026-11-19T20:00:00.000Z",
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Pacific/Auckland"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000015",
+      "expect": {
+        "created": [
+          {
+            "id": "ce38a52c-db43-5b6f-9177-223ebbfdbec3",
+            "title": "Water the plants",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": "2026-12-30T11:00:00.000Z",
+            "due_at": "2027-01-01T20:00:00.000Z",
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Pacific/Auckland",
+            "repeat_day": null,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "ce38a52c-db43-5b6f-9177-223ebbfdbec3": [
+            "deferred"
+          ]
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "Done on the 31st, one that repeats after completion falls on the last day of a shorter month",
+      "clock": "2027-01-31T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000016",
+            "title": "Descale the kettle",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "defer_until": "2027-01-10T00:00:00.000Z",
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000016",
+      "expect": {
+        "created": [
+          {
+            "id": "5dad4ab8-74f1-5c8d-bc1d-816bedc9998a",
+            "title": "Descale the kettle",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": "2027-02-28T00:00:00.000Z",
+            "due_at": null,
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": null,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "5dad4ab8-74f1-5c8d-bc1d-816bedc9998a": [
+            "deferred"
+          ]
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "With no dates, the next occurrence is deferred until a month after the day it was done",
+      "clock": "2026-11-10T15:30:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000017",
+            "title": "Get a haircut",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000017",
+      "expect": {
+        "created": [
+          {
+            "id": "32eceb07-c88e-5591-9965-7e501cc76c89",
+            "title": "Get a haircut",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": "2026-12-10T00:00:00.000Z",
+            "due_at": null,
+            "repeat_mode": "after_completion",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": null,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "32eceb07-c88e-5591-9965-7e501cc76c89": [
+            "deferred"
+          ]
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "A time skipped when the clocks go forward is read with the offset from before the change (02:30 in New York becomes 03:30)",
+      "clock": "2027-02-14T12:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000018",
+            "title": "Restart the server",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "defer_until": "2027-02-14T07:30:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "America/New_York"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000018",
+      "expect": {
+        "created": [
+          {
+            "id": "084295d1-fcd8-55ef-b5a0-bdbaa1ba0567",
+            "title": "Restart the server",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": "2027-03-14T07:30:00.000Z",
+            "due_at": null,
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "America/New_York",
+            "repeat_day": 14,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "084295d1-fcd8-55ef-b5a0-bdbaa1ba0567": [
+            "deferred"
+          ]
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "A time that comes twice when the clocks go back is the first of the two",
+      "clock": "2027-10-01T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "admin",
+            "name": "Home admin",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000019",
+            "title": "Restart the server",
+            "project_id": "admin",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "defer_until": "2027-08-31T00:30:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000019",
+      "expect": {
+        "created": [
+          {
+            "id": "1a1a9ace-02ba-5445-8d52-50a94311c5a5",
+            "title": "Restart the server",
+            "note": "",
+            "project_id": "admin",
+            "parent_id": null,
+            "defer_until": "2027-10-31T00:30:00.000Z",
+            "due_at": null,
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 31,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "1a1a9ace-02ba-5445-8d52-50a94311c5a5": [
+            "deferred"
+          ]
+        },
+        "perspectives": []
+      }
+    },
+    {
+      "name": "A repeating task beneath a repeating one is copied once, as its latest occurrence, moved on by as many days as the task it is beneath",
+      "clock": "2026-11-29T09:00:00.000Z",
+      "records": {
+        "projects": [
+          {
+            "id": "car",
+            "name": "Look after the car",
+            "kind": "project",
+            "folder_id": null,
+            "position": "a0"
+          }
+        ],
+        "tasks": [
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000021",
+            "title": "Check the car",
+            "project_id": "car",
+            "parent_id": null,
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2026-11-30T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          },
+          {
+            "id": "7a5c0000-0000-4000-8000-000000000022",
+            "title": "Pump up the tyres",
+            "project_id": "car",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000021",
+            "position": "a0",
+            "created_at": "2026-10-01T09:00:00.000Z",
+            "due_at": "2026-10-20T16:00:00.000Z",
+            "completed_at": "2026-10-21T09:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          },
+          {
+            "id": "a059669c-d150-516c-8c06-501455980249",
+            "title": "Pump up the tyres",
+            "project_id": "car",
+            "parent_id": "7a5c0000-0000-4000-8000-000000000021",
+            "position": "a1",
+            "created_at": "2026-10-21T09:00:00.000Z",
+            "due_at": "2026-11-20T17:00:00.000Z",
+            "repeat_day": 20,
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London"
+          }
+        ]
+      },
+      "completes": "7a5c0000-0000-4000-8000-000000000021",
+      "expect": {
+        "created": [
+          {
+            "id": "83f797d6-daa5-5a08-92d7-885ceb03807e",
+            "title": "Check the car",
+            "note": "",
+            "project_id": "car",
+            "parent_id": null,
+            "defer_until": null,
+            "due_at": "2026-12-30T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 30,
+            "tags": []
+          },
+          {
+            "id": "ae10ef60-dff4-5c70-8928-4966eed2e164",
+            "title": "Pump up the tyres",
+            "note": "",
+            "project_id": "car",
+            "parent_id": "83f797d6-daa5-5a08-92d7-885ceb03807e",
+            "defer_until": null,
+            "due_at": "2026-12-20T17:00:00.000Z",
+            "repeat_mode": "fixed",
+            "repeat_time_zone": "Europe/London",
+            "repeat_day": 20,
+            "tags": []
+          }
+        ],
+        "unavailable": {
+          "83f797d6-daa5-5a08-92d7-885ceb03807e": [
+            "blocked"
+          ],
+          "ae10ef60-dff4-5c70-8928-4966eed2e164": []
+        },
+        "perspectives": []
+      }
+    }
+  ]
+}

@@ -26,7 +26,59 @@ export interface Example {
   /** The device's time zone (an IANA name), where what is expected depends on it. */
   timeZone?: string;
   records: Partial<Record<(typeof tables)[number], Row[]>> & { settings?: Record<string, string | null> };
-  expect: { unavailable: Record<string, Unavailable[]>; perspectives: ExpectedPerspective[] };
+  /** A task the user completes at the clock, with everything beneath it, before what is expected holds. */
+  completes?: string;
+  expect: {
+    unavailable: Record<string, Unavailable[]>;
+    perspectives: ExpectedPerspective[];
+    /** Every task the completion creates. */
+    created?: CreatedTask[];
+  };
+}
+
+/** A task a completion creates, by the columns every client must agree on, with the links to its tags. */
+export interface CreatedTask {
+  id: string;
+  title: string;
+  note: string;
+  project_id: string;
+  parent_id: string | null;
+  defer_until: string | null;
+  due_at: string | null;
+  repeat_mode: string | null;
+  repeat_time_zone: string | null;
+  repeat_day: number | null;
+  tags: { id: string; tag_id: string }[];
+}
+
+/** Rows of tasks and their links to tags as `CreatedTask`s in id order, with the fixtures' own ids, to compare. */
+export function comparable(rows: Record<string, unknown>[], links: Record<string, unknown>[], ids: Ids): CreatedTask[] {
+  const name = (value: unknown) => (typeof value === 'string' ? (ids.name(value) ?? value) : null);
+  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+  return rows
+    .map((row) => ({
+      id: row.id as string,
+      title: row.title as string,
+      note: (row.note ?? '') as string,
+      project_id: name(row.project_id) as string,
+      parent_id: name(row.parent_id),
+      defer_until: (row.defer_until ?? null) as string | null,
+      due_at: (row.due_at ?? null) as string | null,
+      repeat_mode: (row.repeat_mode ?? null) as string | null,
+      repeat_time_zone: (row.repeat_time_zone ?? null) as string | null,
+      repeat_day: (row.repeat_day ?? null) as number | null,
+      tags: links
+        .filter((link) => link.task_id === row.id)
+        .map((link) => ({ id: link.id as string, tag_id: name(link.tag_id) as string }))
+        .sort(byId),
+    }))
+    .sort(byId);
+}
+
+/** The same form for the tasks an example expects. */
+export function expectedCreated({ expect: { created = [] } }: Example, ids: Ids): CreatedTask[] {
+  const links = created.flatMap((task) => task.tags.map((link) => ({ ...link, task_id: task.id })));
+  return comparable(created.map((task) => ({ ...task })), links, ids);
 }
 
 /**
@@ -71,7 +123,9 @@ export function loadScenarios(): Scenario[] {
     .map((file) => ({ ...(JSON.parse(readFileSync(new URL(file, directory), 'utf8')) as Omit<Scenario, 'file'>), file }));
 }
 
-/** Fresh UUIDs for an example's short ids, both ways round. */
+const isUuid = (id: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+
+/** Fresh UUIDs for an example's short ids, both ways round. An id that is already a UUID is kept. */
 export class Ids {
   readonly #uuids = new Map<string, string>();
   readonly #names = new Map<string, string>();
@@ -79,7 +133,7 @@ export class Ids {
   uuid(name: string): string {
     let uuid = this.#uuids.get(name);
     if (!uuid) {
-      uuid = crypto.randomUUID();
+      uuid = isUuid(name) ? name : crypto.randomUUID();
       this.#uuids.set(name, uuid);
       this.#names.set(uuid, name);
     }
@@ -121,13 +175,15 @@ export async function seed(sql: Sql, example: Example): Promise<Ids> {
   return ids;
 }
 
-/** Deletes what `seed` wrote, for runs that share one database with other tests. */
+/** Deletes what `seed` wrote, and what completing a task in it created, for runs that share one database with other tests. */
 export async function unseed(sql: Sql, ids: Ids): Promise<void> {
   const uuids = ids.all;
   await sql.begin(async (tx) => {
     await tx`UPDATE settings SET personal_folder_id = NULL WHERE personal_folder_id IN ${tx(uuids)}`;
     await tx`UPDATE settings SET work_folder_id = NULL WHERE work_folder_id IN ${tx(uuids)}`;
     await tx`UPDATE settings SET people_tag_id = NULL WHERE people_tag_id IN ${tx(uuids)}`;
+    await tx`DELETE FROM task_tags WHERE task_id IN (SELECT id FROM tasks WHERE project_id IN ${tx(uuids)})`;
+    await tx`DELETE FROM tasks WHERE project_id IN ${tx(uuids)}`;
     for (const table of [...tables].reverse()) await tx`DELETE FROM ${tx(table)} WHERE id IN ${tx(uuids)}`;
   });
 }

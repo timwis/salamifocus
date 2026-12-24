@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { untaggedId } from '@salamifocus/domain';
+import { OperationName, untaggedId, type OperationMetadata } from '@salamifocus/domain';
 import { connect } from '../../server/src/db.ts';
-import { loadScenarios, ownForecast, seed, unseed, type ExpectedPerspective, type Ids } from '../../server/test/behaviour.ts';
+import { comparable, expectedCreated, loadScenarios, ownForecast, seed, unseed, type Example, type ExpectedPerspective, type Ids } from '../../server/test/behaviour.ts';
 import { databaseUrl } from '../support/env.ts';
 import { signIn } from '../support/web.ts';
 
@@ -69,6 +69,28 @@ async function shownForecast(page: Page, ids: Ids) {
   return ownForecast(sections, ids);
 }
 
+/** Completes a task from its project's outline, and returns the tasks the client itself wrote for that, as it uploads them. */
+async function complete(page: Page, taskId: string, example: Example, ids: Ids) {
+  const task = example.records.tasks?.find((t) => ids.uuid(t.id) === taskId);
+  await page.goto(`/projects/${ids.uuid(task?.project_id as string)}`);
+  const uploaded = page.waitForRequest((request) => request.url().endsWith('/api/sync/upload') && operationOf(request.postDataJSON()) === OperationName.completeTask);
+  await page.locator(`li.task-row[data-key$="/${taskId}"]`).getByRole('button', { name: `Complete ${task?.title}` }).click();
+  const confirm = page.getByRole('alertdialog').getByRole('button', { name: 'Complete all' });
+  if (example.records.tasks?.some((t) => t.parent_id === task?.id)) await confirm.click();
+  const upload = await uploaded;
+  // Once the server has answered, what it created can be cleared away with the rest.
+  await upload.response();
+  const { entries } = upload.postDataJSON() as Upload;
+  const added = (table: string) => entries.filter((e) => e.op === 'PUT' && e.table === table).map((e) => ({ ...e.data, id: e.id }));
+  return comparable(added('tasks'), added('task_tags'), ids);
+}
+
+interface Upload {
+  entries: { op: string; table: string; id: string; data: Record<string, unknown> | null; metadata: string }[];
+}
+
+const operationOf = (upload: Upload) => (JSON.parse(upload.entries[0]!.metadata) as OperationMetadata).op;
+
 for (const { scenario, file, examples } of loadScenarios()) {
   test.describe(`${scenario} (fixtures/${file})`, () => {
     for (const example of examples) {
@@ -80,6 +102,7 @@ for (const { scenario, file, examples } of loadScenarios()) {
           const ids = await seed(sql, example);
           try {
             await signIn(page);
+            if (example.completes) expect(await complete(page, ids.uuid(example.completes), example, ids)).toEqual(expectedCreated(example, ids));
             for (const perspective of example.expect.perspectives) {
               const show = perspective.visibility ? `?show=${perspective.visibility}` : '';
               await page.goto(`/${perspective.perspective}/${perspective.selection.map((id) => (id === untaggedId ? id : ids.uuid(id))).join(',')}${show}`);
