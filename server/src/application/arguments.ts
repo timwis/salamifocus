@@ -41,6 +41,14 @@ export function nullableUuid(args: Record<string, unknown>, key: string): string
   return uuid(args, key);
 }
 
+/** A list of UUIDs, or undefined when the key is absent. */
+export function optionalUuids(args: Record<string, unknown>, key: string): string[] | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every(isUuid)) throw new Rejection('invalid_arguments', `${key} must be a list of UUIDs.`);
+  return value.map((id) => id.toLowerCase());
+}
+
 export function optionalText(args: Record<string, unknown>, key: string): string | undefined {
   return args[key] === undefined ? undefined : text(args, key);
 }

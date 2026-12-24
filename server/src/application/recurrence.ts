@@ -2,7 +2,6 @@ import {
   isTimeZone,
   OperationName,
   planSuccessor,
-  positionBetween,
   repeatModes,
   successorId,
   successorUntouched,
@@ -12,6 +11,7 @@ import {
   type RepeatMode,
 } from '@salamifocus/domain';
 import * as args from './arguments.ts';
+import { positionAfter } from './containers.ts';
 import type { Mutations, Row } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { Rejection } from './rejection.ts';
@@ -93,18 +93,11 @@ async function successorPlan(mutations: Mutations, task: Row, completedAt: strin
   const beneath = projectId === null ? [] : beneathOf(task.id as string, tasks);
   const occurrence = occurrenceOf(task, await tagIdsOf(mutations, task.id as string));
   const after = task.position as string | null;
-  const next =
-    after === null
-      ? null
-      : (tasks
-          .filter((t) => t.parent_id === task.parent_id && t.position !== null && (t.position as string) > after)
-          .map((t) => t.position as string)
-          .sort()[0] ?? null);
   return planSuccessor(
     { ...occurrence, repeatMode: occurrence.repeatMode!, repeatTimeZone: occurrence.repeatTimeZone! },
     await Promise.all(beneath.map(async (t) => ({ ...occurrenceOf(t, await tagIdsOf(mutations, t.id as string)), leftBehind: t.dropped_at !== null || t.deleted_at !== null }))),
     completedAt,
-    after === null ? null : positionBetween(after, next),
+    after === null ? null : positionAfter(tasks.filter((t) => t.parent_id === task.parent_id), after),
   );
 }
 

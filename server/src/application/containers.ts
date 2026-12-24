@@ -1,0 +1,196 @@
+import { comparePositions, ConflictKind, positionBetween, type ConflictEdit } from '@salamifocus/domain';
+import type { Entity, Mutations, Row } from './mutations.ts';
+
+// Keeping work findable when what it was put in has been completed, dropped or deleted on another device.
+
+/** Where a task is: in a project or none, and beneath another task or at the top. */
+export interface Place {
+  projectId: string | null;
+  parentId: string | null;
+}
+
+/** What became of something that work was put in, by the column that says so. */
+const ends = { deleted_at: 'deleted', completed_at: 'completed', dropped_at: 'dropped' } as const;
+type EndColumn = keyof typeof ends;
+
+const endOf = (row: Row) => (Object.keys(ends) as EndColumn[]).find((column) => row[column] !== null && row[column] !== undefined);
+
+/** Something that work was put in, which is finished or gone. */
+interface Closed {
+  entity: Entity;
+  id: string;
+  /** Undefined when it does not exist at all, as when creating it was refused. */
+  end: EndColumn | undefined;
+}
+
+/** Something the current operation is about to finish or delete. */
+export interface Closing {
+  entity: 'task' | 'project';
+  row: Row;
+  end: EndColumn;
+  /** When the device did so. */
+  at: string;
+}
+
+interface Landing extends Place {
+  /** The nearest thing it was to be in that is finished or gone, or null when it can go where it was meant to. */
+  closed: Closed | null;
+  /** The task it was somewhere beneath that is now a sibling, to be put after. */
+  after: Row | null;
+}
+
+/**
+ * The nearest place to the one given where work can still be found: beneath the nearest task that is neither finished
+ * nor gone, nor inside anything that is, or else at the top of the project, or in none when that is closed too.
+ */
+export async function nearestOpenPlace(mutations: Mutations, { projectId, parentId }: Place, closing?: Closing): Promise<Landing> {
+  const endFor = (entity: Entity, row: Row) => (closing?.entity === entity && closing.row.id === row.id ? closing.end : endOf(row));
+  const parent = parentId === null ? null : await mutations.read('task', parentId);
+  const landing: Landing = { projectId, parentId: parent ? parentId : null, closed: null, after: null };
+  if (parentId !== null && !parent) landing.closed = { entity: 'task', id: parentId, end: undefined };
+
+  const seen = new Set<string>();
+  for (let above = parent; above && !seen.has(above.id as string); above = above.parent_id === null ? null : await mutations.read('task', above.parent_id as string)) {
+    seen.add(above.id as string);
+    const end = endFor('task', above);
+    if (!end) continue;
+    landing.closed ??= { entity: 'task', id: above.id as string, end };
+    landing.after = above;
+    landing.parentId = above.parent_id as string | null;
+  }
+
+  // The task it goes beneath may have moved to another project meanwhile, and takes what is beneath it along.
+  if (parent) landing.projectId = parent.project_id as string | null;
+  if (landing.projectId === null) return landing;
+  const project = await mutations.read('project', landing.projectId);
+  const end = project ? endFor('project', project) : undefined;
+  if (project && !end) return landing;
+  return { projectId: null, parentId: null, closed: landing.closed ?? { entity: 'project', id: landing.projectId, end }, after: null };
+}
+
+/** A position in a place, after a given sibling or else last; null in the Inbox, which has no order of its own. */
+export async function positionIn(mutations: Mutations, { projectId, parentId }: Place, after: Row | null): Promise<string | null> {
+  if (projectId === null && parentId === null) return null;
+  const siblings = (await mutations.list('task', { column: 'project_id', value: projectId })).filter((t) => t.parent_id === parentId);
+  return positionAfter(siblings, (after?.position as string | null | undefined) ?? null);
+}
+
+/** A position between that of one sibling and the next, or after them all. */
+export function positionAfter(siblings: readonly Row[], position: string | null): string {
+  const positions = siblings.flatMap((t) => (t.position === null ? [] : [t.position as string])).sort();
+  if (position === null) return positionBetween(positions.at(-1) ?? null, null);
+  return positionBetween(position, positions.find((p) => p > position) ?? null);
+}
+
+/** Takes a task's children, to any depth, to the project it has moved to, keeping their places beneath it. */
+export async function moveChildren(mutations: Mutations, taskId: string, from: string | null, to: string | null): Promise<void> {
+  if (from === to) return;
+  const tasks = await mutations.list('task', { column: 'project_id', value: from });
+  const moved = new Set([taskId]);
+  // A Set grows as it is walked, so this reaches every depth.
+  for (const id of moved) {
+    for (const t of tasks) {
+      if (t.parent_id !== id || moved.has(t.id as string)) continue;
+      moved.add(t.id as string);
+      await mutations.update('task', t.id as string, { project_id: to });
+    }
+  }
+}
+
+/** Tells the user that something is not where it was put, since that has been finished or deleted elsewhere. */
+export async function raiseRelocated(
+  mutations: Mutations,
+  { entity, id }: { entity: Entity; id: string },
+  { before, after, closed, edit, other }: { before: Row; after: Row; closed: Closed; edit: ConflictEdit | null; other: ConflictEdit | null },
+): Promise<void> {
+  const columns = Object.keys(before).filter((column) => before[column] !== after[column]);
+  const only = (row: Row) => Object.fromEntries(columns.map((column) => [column, row[column] ?? null]));
+  await mutations.raise(ConflictKind.relocated, entity, id, {
+    edit: edit ?? mutations.performed.edit,
+    other,
+    changes: [{ entity, entityId: id, kind: 'update', before: only(before), after: only(after) }],
+    container: { id: closed.id, ...(closed.end ? { became: ends[closed.end] } : {}) },
+  });
+}
+
+/** The operation that finished or deleted something. */
+export const closedBy = async (mutations: Mutations, { entity, id, end }: Closed): Promise<ConflictEdit | null> => (end ? mutations.lastEdit(entity, id, [end]) : null);
+
+const asRow = ({ projectId, parentId }: Place): Row => ({ project_id: projectId, parent_id: parentId });
+
+/** Tells the user that a task being added has landed somewhere other than where the device put it. */
+export async function raiseLanded(mutations: Mutations, taskId: string, meant: Place, landing: Landing): Promise<void> {
+  if (!landing.closed) return;
+  const other = await closedBy(mutations, landing.closed);
+  await raiseRelocated(mutations, { entity: 'task', id: taskId }, { before: asRow(meant), after: asRow(landing), closed: landing.closed, edit: mutations.performed.edit, other });
+}
+
+/**
+ * Called before a device's operation finishes or deletes something along with the tasks in it. `known` is which of
+ * those tasks it took along on the device. Others still to do were added elsewhere, so nobody has agreed to finish or
+ * delete them: they move out to the nearest open place. And any that have left since stay as they are. The user is
+ * told of both. Without `known`, everything there goes.
+ */
+export async function keepUnseen(mutations: Mutations, closing: Closing, known: readonly string[] | undefined): Promise<void> {
+  if (!known) return;
+  const { entity, row, end } = closing;
+  const projectId = (entity === 'project' ? row.id : row.project_id) as string | null;
+  const tasks = (await mutations.list('task', { column: 'project_id', value: projectId })).sort((a, b) =>
+    comparePositions({ id: a.id as string, position: a.position as string | null }, { id: b.id as string, position: b.position as string | null }),
+  );
+  const added: Row[] = [];
+  const going = new Set([entity === 'project' ? null : (row.id as string)]);
+  for (const id of going) {
+    for (const t of tasks) {
+      // Nothing beneath a dropped or deleted task is still to do.
+      if (t.parent_id !== id || t.deleted_at !== null || t.dropped_at !== null) continue;
+      if (t.completed_at === null && !known.includes(t.id as string)) added.push(t);
+      else going.add(t.id as string);
+    }
+  }
+
+  // The last first, as each is put straight after the same one.
+  for (const task of added.reverse()) {
+    const id = task.id as string;
+    const from = { projectId, parentId: task.parent_id as string | null };
+    const landing = await nearestOpenPlace(mutations, from, closing);
+    await mutations.update('task', id, { ...asRow(landing), position: await positionIn(mutations, landing, landing.after) });
+    await moveChildren(mutations, id, projectId, landing.projectId);
+    const edit = await mutations.lastEdit('task', id, ['project_id', 'parent_id']);
+    await raiseRelocated(mutations, { entity: 'task', id }, { before: asRow(from), after: asRow(landing), closed: landing.closed!, edit, other: mutations.performed.edit });
+  }
+
+  for (const id of known) {
+    if (going.has(id)) continue;
+    const task = await mutations.read('task', id);
+    if (!task || endOf(task)) continue;
+    await mutations.raise(ConflictKind.refused, 'task', id, {
+      edit: mutations.performed.edit,
+      other: await mutations.lastEdit('task', id, ['project_id', 'parent_id']),
+      changes: [{ entity: 'task', entityId: id, kind: 'update', before: { [end]: null }, after: { [end]: closing.at } }],
+      reason: `It had been moved out of “${(row.title ?? row.name) as string}” by then.`,
+    });
+  }
+}
+
+/** The nearest folder or tag to one given, going up from it, that has not been deleted; null at the top level. */
+export async function nearestSurviving(mutations: Mutations, entity: 'folder' | 'tag', id: string | null): Promise<{ id: string | null; closed: Closed | null }> {
+  let closed: Closed | null = null;
+  const seen = new Set<string>();
+  let next = id;
+  while (next !== null && !seen.has(next)) {
+    seen.add(next);
+    const row = await mutations.read(entity, next);
+    if (row && row.deleted_at === null) break;
+    closed ??= { entity, id: next, end: row ? 'deleted_at' : undefined };
+    next = (row?.parent_id as string | null | undefined) ?? null;
+  }
+  return { id: next, closed };
+}
+
+/** Tells the user that a new folder, project or tag has landed outside the deleted one the device put it in. */
+export async function raiseOutside(mutations: Mutations, item: { entity: Entity; id: string }, column: string, meant: string | null, landing: { id: string | null; closed: Closed | null }): Promise<void> {
+  if (!landing.closed) return;
+  const other = await closedBy(mutations, landing.closed);
+  await raiseRelocated(mutations, item, { before: { [column]: meant }, after: { [column]: landing.id }, closed: landing.closed, edit: mutations.performed.edit, other });
+}

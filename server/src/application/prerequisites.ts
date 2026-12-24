@@ -21,31 +21,6 @@ export async function checkParent(mutations: Mutations, projectId: string | null
   }
 }
 
-/**
- * Moves a task out of its parent and into another project (or none), taking its own children, to any depth,
- * with it: a task's prerequisites go wherever it goes, keeping their places beneath it. The caller holds the
- * 'task-hierarchy' lock, taken before reading the task.
- */
-export async function moveWithChildren(mutations: Mutations, task: Row, projectId: string | null, position: string | null) {
-  const from = task.project_id as string | null;
-  const children = new Map<string, string[]>();
-  if (from !== projectId) {
-    for (const t of await mutations.list('task', { column: 'project_id', value: from })) {
-      const parent = t.parent_id as string | null;
-      if (parent !== null) children.set(parent, [...(children.get(parent) ?? []), t.id as string]);
-    }
-  }
-  await mutations.edit('task', task.id as string, { project_id: projectId, parent_id: null, position });
-  const moved = new Set([task.id as string]);
-  const queue = [...(children.get(task.id as string) ?? [])];
-  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-    if (moved.has(id)) continue;
-    moved.add(id);
-    await mutations.update('task', id, { project_id: projectId });
-    queue.push(...(children.get(id) ?? []));
-  }
-}
-
 export interface NestTaskArgs {
   taskId: string;
   /** The task to go beneath, null for the top of the project, or undefined to keep the same parent. */

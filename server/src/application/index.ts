@@ -134,7 +134,7 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       const now = clock().toISOString();
       // A client's clock can be ahead, but nothing is performed after it arrives.
       const performedAt = request.performedAt && Date.parse(request.performedAt) < Date.parse(now) ? request.performedAt : now;
-      const performed: Performed = { edit: { operation: name, source: request.source ?? null, performedAt }, sessionId: request.sessionId ?? null, seen: request.seen ?? {} };
+      const performed: Performed = { edit: { operation: name, source: request.source ?? null, performedAt }, sessionId: request.sessionId ?? null, seen: request.seen ?? {}, shown: request.attempted !== undefined };
       let mutations = new Mutations(tx, now, performed);
       let rejection: Rejection | null = null;
       try {

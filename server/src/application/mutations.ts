@@ -35,6 +35,8 @@ export interface Performed {
   sessionId: string | null;
   /** See `OperationRequest`. */
   seen: Readonly<Record<string, Row>>;
+  /** Whether a device has already shown it to the user as done, rather than waiting for the answer. */
+  shown: boolean;
 }
 
 /**
@@ -122,6 +124,15 @@ export class Mutations {
   /** Records that an edit met something done on another device, for the user to deal with. */
   async raise(kind: ConflictKind, entity: Entity, entityId: string, details: ConflictDetails): Promise<void> {
     await this.create('conflict', crypto.randomUUID(), { kind, entity, entity_id: entityId, details: details as never, raised_at: this.now });
+  }
+
+  /** The operation that last set any of an item's columns. */
+  async lastEdit(entity: Entity, id: string, columns: readonly string[]): Promise<ConflictEdit | null> {
+    const [last] = await this.#tx<{ name: string; source: string | null; performed_at: string }[]>`
+      SELECT o.name, o.source, COALESCE(o.performed_at, o.recorded_at) AS performed_at
+      FROM changes ch JOIN operations o ON o.id = ch.operation_id
+      WHERE ch.entity = ${entity} AND ch.entity_id = ${id} AND ch.after ?| ${this.#tx.array([...columns])} ORDER BY ch.id DESC LIMIT 1`;
+    return last ? { operation: last.name, source: last.source, performedAt: last.performed_at } : null;
   }
 
   /** Which of a row's values, among some columns, were set by an edit the device had not seen, and the latest such edit. */

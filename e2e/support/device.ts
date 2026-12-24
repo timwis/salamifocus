@@ -141,6 +141,7 @@ export class SimulatedDevice {
     return { taskId };
   }
 
+  /** Completes a task with nothing unfinished beneath it. */
   async complete(taskId: string, completedAt = new Date().toISOString()): Promise<void> {
     await this.upload([
       {
@@ -153,7 +154,7 @@ export class SimulatedDevice {
     ]);
   }
 
-  /** Deletes a task and everything beneath it. One that repeats does not come back, as it would if completed. */
+  /** Deletes a task with nothing beneath it. One that repeats does not come back, as it would if completed. */
   async deleteTask(taskId: string): Promise<void> {
     await this.upload([
       { op: 'PATCH', table: 'tasks', id: taskId, data: { deleted_at: new Date().toISOString() }, metadata: operationMetadata(OperationName.deleteTask) },

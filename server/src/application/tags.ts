@@ -1,5 +1,6 @@
 import { OperationName, peopleTagColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
+import { nearestSurviving, raiseOutside, raiseRelocated } from './containers.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { checkName, checkPosition, type RenameArgs } from './organisation.ts';
@@ -31,10 +32,14 @@ export const createTag: OperationDefinition<CreateTagArgs> = {
     };
   },
   async apply(mutations, { tagId, name, parentId, position }) {
-    const values = { name: checkName(name), parent_id: parentId, position: checkPosition(position) };
+    const values = { name: checkName(name), position: checkPosition(position) };
     if (await mutations.exists('tag', tagId)) throw new Rejection('already_exists', 'Something with that id already exists.');
-    await checkTagExists(mutations, parentId);
-    await mutations.create('tag', tagId, values);
+    if (!mutations.performed.shown) await checkTagExists(mutations, parentId);
+    // As with folders, one a device put beneath a tag deleted elsewhere goes beneath the nearest that is left.
+    if (parentId !== null) await mutations.lock('tag-hierarchy');
+    const parent = await nearestSurviving(mutations, 'tag', parentId);
+    await mutations.create('tag', tagId, { ...values, parent_id: parent.id });
+    await raiseOutside(mutations, { entity: 'tag', id: tagId }, 'parent_id', parentId, parent);
   },
 };
 
@@ -86,10 +91,12 @@ export const moveTag: OperationDefinition<MoveTagArgs> = {
 export interface DeleteTagArgs {
   tagId: string;
   deletedAt: string;
+  /** The tags beneath it that the user agreed to delete with it, or undefined for whatever is there. Any others were added elsewhere, and are kept. */
+  beneath: string[] | undefined;
 }
 
 /**
- * Deletes a tag and every tag beneath it, taking each off its tasks; the tasks themselves stay, and one left with no
+ * Deletes a tag and the tags beneath it, taking each off its tasks; the tasks themselves stay, and one left with no
  * tag waits in the Inbox again. A People tag that is deleted stops being designated. A client asks the user first
  * when there are tags beneath.
  */
@@ -97,9 +104,9 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
   name: OperationName.deleteTag,
   parse(input, now) {
     const a = args.record(input);
-    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { tagId, deletedAt }) {
+  async apply(mutations, { tagId, deletedAt, beneath }) {
     await mutations.lock('tag-hierarchy');
     const tag = await mutations.read('tag', tagId);
     if (!tag) throw new Rejection('not_found', 'That tag no longer exists.');
@@ -107,7 +114,20 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
     const tags = await mutations.list('tag');
     const branch = new Set([tagId]);
     // A Set grows as it is walked, so this reaches every depth.
-    for (const id of branch) for (const t of tags) if (t.parent_id === id && t.deleted_at === null) branch.add(t.id as string);
+    for (const id of branch) {
+      for (const t of tags) {
+        if (t.parent_id !== id || t.deleted_at !== null) continue;
+        if (!beneath || beneath.includes(t.id as string)) {
+          branch.add(t.id as string);
+          continue;
+        }
+        const edit = await mutations.lastEdit('tag', t.id as string, ['parent_id']);
+        const above = { parent_id: tag.parent_id as string | null };
+        await mutations.update('tag', t.id as string, above);
+        const closed = { entity: 'tag', id: tagId, end: 'deleted_at' } as const;
+        await raiseRelocated(mutations, { entity: 'tag', id: t.id as string }, { before: { parent_id: id }, after: above, closed, edit, other: mutations.performed.edit });
+      }
+    }
     const settings = await mutations.read('setting', settingsId);
     if (branch.has(settings?.[peopleTagColumn] as string)) await mutations.update('setting', settingsId, { [peopleTagColumn]: null });
     for (const id of branch) {

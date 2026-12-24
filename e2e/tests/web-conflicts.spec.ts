@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { network, otherNetwork } from '../support/network.ts';
+import { server } from '../support/server.ts';
 import { open, openOtherDesktop, run, shownOutline, signIn, status } from '../support/web.ts';
 
 // Two desktops, each with its own copy of the data, that change things while apart.
@@ -19,9 +20,10 @@ const conflictAbout = (page: Page, name: string) => conflicts(page).getByRole('l
 const row = (page: Page, title: string) => page.locator('.task-row').filter({ hasText: title });
 const uploaded = (page: Page) => expect(status(page)).toContainText('Online · All changes uploaded');
 
-/** Goes to a task of the project selected in the sidebar, where focus is. */
+/** Goes to a task of the project selected in the sidebar with the keyboard, since clicking its title would edit it. */
 async function goToRow(page: Page, title: string) {
-  await page.keyboard.press('Tab');
+  const outline = page.getByRole('main');
+  while ((await outline.locator('[data-key]:focus').count()) === 0) await page.keyboard.press('Tab');
   await page.keyboard.press('Home');
   const rows = await page.locator('.task-row').allTextContents();
   for (let i = 0; i <= rows.findIndex((text) => text.includes(title)); i++) await page.keyboard.press('ArrowDown');
@@ -122,4 +124,58 @@ test('two tasks each put beneath the other while apart form no loop, and the mov
   }
   await conflictAbout(page, sand).getByRole('button', { name: 'Dismiss' }).click();
   await expect(conflictAbout(other, sand)).toHaveCount(0);
+});
+
+test('tasks added offline to something deleted or completed elsewhere are kept and listed', async ({ page, browser }) => {
+  const phone = await SimulatedDevice.signIn();
+  const name = `Bathroom (${run})`;
+  const [tiles, choose, grout, sealant] = [`Lay the tiles (${run})`, `Choose tiles (${run})`, `Buy grout (${run})`, `Buy sealant (${run})`];
+  const { projectId } = await phone.createProject(name, { position: 'a9b' });
+  const { taskId } = await phone.createTask(projectId, tiles, 'a0');
+  await phone.createTask(projectId, choose, 'a0', taskId);
+  await signIn(page);
+  const other = await openOtherDesktop(browser);
+  for (const desktop of [page, other]) {
+    await open(desktop, `/projects/${projectId}`);
+    await expect(row(desktop, choose)).toBeVisible();
+  }
+  await Promise.all([network.offline(), otherNetwork.offline()]);
+  // One desktop adds a prerequisite and another beneath that; the other deletes the task they are for.
+  await goToRow(page, choose);
+  await page.keyboard.press('n');
+  await page.getByLabel('New task title').fill(grout);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(row(page, grout)).toBeVisible();
+  await goToRow(other, tiles);
+  await other.keyboard.press('Backspace');
+  await expect(other.getByRole('button', { name: 'Delete all' })).toBeFocused();
+  await other.keyboard.press('Enter');
+  await expect(row(other, tiles)).toHaveCount(0);
+
+  await otherNetwork.online();
+  await uploaded(other);
+  await network.online();
+  await uploaded(page);
+
+  for (const desktop of [page, other]) {
+    await expect.poll(() => shownOutline(desktop, name)).toEqual(['Buy grout']);
+    await conflictsButton(desktop).click();
+    await expect(conflictAbout(desktop, grout)).toContainText(`Put in “${tiles}” on the desktop`);
+    await expect(conflictAbout(desktop, grout)).toContainText('It was moved out so that it is not lost.');
+    await desktop.keyboard.press('Escape');
+  }
+
+  // The other way round: what is completed had been added to first, unknown to the desktop that completes it.
+  await otherNetwork.offline();
+  await expect(status(other)).toContainText('Offline');
+  await phone.createTask(projectId, sealant, 'a1', (await server.projects([projectId]))[0]!.tasks[0]!.id);
+  await goToRow(other, grout);
+  await other.keyboard.press('Space');
+  await expect(row(other, grout)).toHaveCount(0);
+  await otherNetwork.online();
+  for (const desktop of [page, other]) {
+    await expect.poll(() => shownOutline(desktop, name)).toEqual(['Buy sealant']);
+    await expect(conflictsButton(desktop)).toHaveText(/^[2-9] conflicts$/);
+  }
 });

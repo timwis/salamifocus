@@ -1,5 +1,6 @@
 import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, scopeFolderColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
+import { keepUnseen, nearestSurviving, raiseOutside } from './containers.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { beneathOf } from './recurrence.ts';
@@ -33,6 +34,16 @@ export async function checkOpenProject(mutations: Mutations, projectId: string):
   if (project.dropped_at !== null) throw new Rejection('project_dropped', 'That project has been dropped.');
 }
 
+/**
+ * The folder a new item goes in. One a device put in a folder deleted elsewhere goes in the nearest that is left, so
+ * that it, and what the device went on to put in it, is not lost.
+ */
+async function folderFor(mutations: Mutations, folderId: string | null) {
+  if (mutations.performed.shown) return nearestSurviving(mutations, 'folder', folderId);
+  await checkFolderExists(mutations, folderId);
+  return { id: folderId, closed: null };
+}
+
 async function checkNew(mutations: Mutations, entity: 'folder' | 'project', id: string): Promise<void> {
   if (await mutations.exists(entity, id)) throw new Rejection('already_exists', 'Something with that id already exists.');
 }
@@ -56,10 +67,11 @@ export const createFolder: OperationDefinition<CreateFolderArgs> = {
     };
   },
   async apply(mutations, { folderId, name, parentId, position }) {
-    const values = { name: checkName(name), parent_id: parentId, position: checkPosition(position) };
+    const values = { name: checkName(name), position: checkPosition(position) };
     await checkNew(mutations, 'folder', folderId);
-    await checkFolderExists(mutations, parentId);
-    await mutations.create('folder', folderId, values);
+    const parent = await folderFor(mutations, parentId);
+    await mutations.create('folder', folderId, { ...values, parent_id: parent.id });
+    await raiseOutside(mutations, { entity: 'folder', id: folderId }, 'parent_id', parentId, parent);
   },
 };
 
@@ -171,10 +183,11 @@ export const createProject: OperationDefinition<CreateProjectArgs> = {
     };
   },
   async apply(mutations, { projectId, name, kind, folderId, position }) {
-    const values = { name: checkName(name), kind, folder_id: folderId, position: checkPosition(position) };
+    const values = { name: checkName(name), kind, position: checkPosition(position) };
     await checkNew(mutations, 'project', projectId);
-    await checkFolderExists(mutations, folderId);
-    await mutations.create('project', projectId, values);
+    const folder = await folderFor(mutations, folderId);
+    await mutations.create('project', projectId, { ...values, folder_id: folder.id });
+    await raiseOutside(mutations, { entity: 'project', id: projectId }, 'folder_id', folderId, folder);
   },
 };
 
@@ -284,24 +297,27 @@ export const resumeProject: OperationDefinition<ProjectArgs> = {
 export interface CompleteProjectArgs {
   projectId: string;
   completedAt: string;
+  /** The unfinished tasks in it that the user agreed to complete with it, or undefined for whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 /**
- * Completes a project, and with it every unfinished task in it; their repeats end. What was dropped stays dropped. A
+ * Completes a project, and with it the unfinished tasks in it; their repeats end. What was dropped stays dropped. A
  * single-action list is never completed. A client asks the user before completing any tasks.
  */
 export const completeProject: OperationDefinition<CompleteProjectArgs> = {
   name: OperationName.completeProject,
   parse(input, now) {
     const a = args.record(input);
-    return { projectId: args.uuid(a, 'projectId'), completedAt: args.timestamp(a, 'completedAt', now) };
+    return { projectId: args.uuid(a, 'projectId'), completedAt: args.timestamp(a, 'completedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { projectId, completedAt }) {
+  async apply(mutations, { projectId, completedAt, beneath }) {
     await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
     if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
+    await keepUnseen(mutations, { entity: 'project', row: project, end: 'completed_at', at: completedAt }, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
     for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
@@ -313,6 +329,8 @@ export const completeProject: OperationDefinition<CompleteProjectArgs> = {
 export interface DropProjectArgs {
   projectId: string;
   droppedAt: string;
+  /** The unfinished tasks in it on the device, or undefined to drop whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 /** Drops a project or single-action list: decided against. Its tasks count as dropped while it is. */
@@ -320,12 +338,14 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
   name: OperationName.dropProject,
   parse(input, now) {
     const a = args.record(input);
-    return { projectId: args.uuid(a, 'projectId'), droppedAt: args.timestamp(a, 'droppedAt', now) };
+    return { projectId: args.uuid(a, 'projectId'), droppedAt: args.timestamp(a, 'droppedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { projectId, droppedAt }) {
+  async apply(mutations, { projectId, droppedAt, beneath }) {
+    await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.completed_at !== null || project.dropped_at !== null || project.deleted_at !== null) return;
+    await keepUnseen(mutations, { entity: 'project', row: project, end: 'dropped_at', at: droppedAt }, beneath);
     await mutations.update('project', projectId, { dropped_at: droppedAt });
   },
 };
@@ -344,23 +364,26 @@ export const reopenProject: OperationDefinition<ProjectArgs> = {
 export interface DeleteProjectArgs {
   projectId: string;
   deletedAt: string;
+  /** The tasks in it that the user agreed to delete with it, or undefined for whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 /**
- * Deletes a project or single-action list and every task in it: no view shows them again, but they are kept, with this
+ * Deletes a project or single-action list and the tasks in it: no view shows them again, but they are kept, with this
  * operation in history. A client asks the user first when it has any tasks.
  */
 export const deleteProject: OperationDefinition<DeleteProjectArgs> = {
   name: OperationName.deleteProject,
   parse(input, now) {
     const a = args.record(input);
-    return { projectId: args.uuid(a, 'projectId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+    return { projectId: args.uuid(a, 'projectId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { projectId, deletedAt }) {
+  async apply(mutations, { projectId, deletedAt, beneath }) {
     await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (!project) throw new Rejection('not_found', 'That project no longer exists.');
     if (project.deleted_at !== null) return;
+    await keepUnseen(mutations, { entity: 'project', row: project, end: 'deleted_at', at: deletedAt }, beneath);
     for (const t of await mutations.list('task', { column: 'project_id', value: projectId })) {
       if (t.deleted_at === null) await mutations.update('task', t.id as string, { deleted_at: deletedAt });
     }

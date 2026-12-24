@@ -56,9 +56,11 @@ export interface OperationMetadata {
   op: OperationName;
   /** When it was performed, on the device's clock. It can reach the server much later. */
   at: string;
+  /** The unfinished tasks inside something dropped, which count as dropped with it, for the server to tell what else is there. */
+  beneath?: string[];
 }
 
-export function operationMetadata(op: OperationName, opId: string = crypto.randomUUID(), at: Date = new Date()): string {
-  const metadata: OperationMetadata = { op_id: opId, op, at: at.toISOString() };
+export function operationMetadata(op: OperationName, opId: string = crypto.randomUUID(), at: Date = new Date(), beneath?: string[]): string {
+  const metadata: OperationMetadata = { op_id: opId, op, at: at.toISOString(), beneath };
   return JSON.stringify(metadata);
 }

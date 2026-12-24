@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { describeConflict, describeMoment, itemsIn, operationMetadata, OperationName, type Conflict } from '@salamifocus/domain';
+import { describeConflict, describeMoment, itemsIn, operationMetadata, OperationName, summariseEntry, type Conflict } from '@salamifocus/domain';
 import { createHarness, createHttpHarness, request, type Harness } from './harness.ts';
 
 // What happens when two devices, or a device and something using the application directly, change things without
@@ -293,6 +293,217 @@ describe('a refused change', () => {
     assert.equal(await phone(OperationName.renameTask, [{ op: 'PATCH', table: 'nonsense', id: 'nonsense', data: { title: 'x' } }]), 'malformed_operation');
 
     assert.equal((await h.application.conflicts()).length, earlier);
+  });
+});
+
+/** Uploads the ending of a task or project with what the device showed going along with it. */
+const alongside = (table: 'tasks' | 'projects', id: string, column: string, beneath: string[] = []): Entry[] =>
+  [[table, id] as const, ...beneath.map((taskId) => ['tasks', taskId] as const)].map(([t, i]) => ({ op: 'PATCH', table: t, id: i, data: { [column]: '2026-11-13T07:15:00.000Z' }, old: { [column]: null } }));
+
+const added = (taskId: string, data: Values): Entry[] => [{ op: 'PUT', table: 'tasks', id: taskId, data: { created_at: '2026-11-13T08:30:00.000Z', position: 'a5', ...data } }];
+const outline = async (projectId: string) => ((await h.application.projects([projectId], 'everything'))[0]?.tasks ?? []).map((t) => `${'  '.repeat(t.depth - 1)}${t.title}`);
+const isOpen = async (taskId: string) => {
+  const [row] = await h.sql`SELECT completed_at, dropped_at, deleted_at FROM tasks WHERE id = ${taskId}`;
+  return Object.values(row!).every((value) => value === null);
+};
+
+describe('adding to something finished or deleted elsewhere', () => {
+  for (const [became, name, column] of [
+    ['deleted', OperationName.deleteTask, 'deleted_at'],
+    ['completed', OperationName.completeTask, 'completed_at'],
+    ['dropped', OperationName.dropTask, 'dropped_at'],
+  ] as const) {
+    it(`puts a task beside one that was ${became}, and lists it`, async () => {
+      const projectId = await project();
+      const sand = await task('Sand the walls', { projectId });
+      await task('Paint the walls', { projectId, position: 'a1' });
+      const taskId = crypto.randomUUID();
+
+      assert.equal(await phone(name, alongside('tasks', sand, column), { at: '07:15', beneath: [] }), 'applied');
+      assert.equal(await desktop(OperationName.createTask, added(taskId, { title: 'Buy sandpaper', project_id: projectId, parent_id: sand }), { at: '08:30' }), 'applied');
+
+      const expected = became === 'deleted' ? ['Buy sandpaper', 'Paint the walls'] : ['Sand the walls', 'Buy sandpaper', 'Paint the walls'];
+      assert.deepEqual(await outline(projectId), expected);
+      assert.equal(await isOpen(taskId), true);
+      const [conflict, ...others] = await about(taskId);
+      assert.equal(others.length, 0);
+      assert.deepEqual(await worded(conflict!), {
+        name: 'Buy sandpaper',
+        message: `Put in “Sand the walls” on the desktop (${on('08:30')}), which was ${became} on the phone (${on('07:15')}). It was moved out so that it is not lost.`,
+        details: [{ label: 'Beneath', before: 'Sand the walls', after: 'none' }],
+      });
+    });
+  }
+
+  it('goes up to the nearest task still to do', async () => {
+    const projectId = await project();
+    const walls = await task('Do the walls', { projectId });
+    const sand = await task('Sand', { projectId, parentId: walls });
+    const buy = await task('Buy sandpaper', { projectId, parentId: sand });
+    const taskId = crypto.randomUUID();
+    await phone(OperationName.deleteTask, alongside('tasks', sand, 'deleted_at', [buy]));
+
+    await desktop(OperationName.createTask, added(taskId, { title: 'Choose a grit', project_id: projectId, parent_id: buy }));
+
+    assert.deepEqual(await outline(projectId), ['Do the walls', '  Choose a grit']);
+    assert.equal((await about(taskId)).length, 1);
+  });
+
+  it('puts a task from a project that has gone in the Inbox, with its tags', async () => {
+    for (const [name, column] of [
+      [OperationName.deleteProject, 'deleted_at'],
+      [OperationName.completeProject, 'completed_at'],
+      [OperationName.dropProject, 'dropped_at'],
+    ] as const) {
+      const [projectId, tagId, taskId, taskTagId] = [await project(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      await perform(OperationName.createTag, { tagId, name: 'Errands', parentId: null, position: 'a0' });
+      await phone(name, alongside('projects', projectId, column), { beneath: [] });
+
+      const link: Entry = { op: 'PUT', table: 'task_tags', id: taskTagId, data: { task_id: taskId, tag_id: tagId } };
+      assert.equal(await desktop(OperationName.createTask, [...added(taskId, { title: 'Buy paint', project_id: projectId }), link]), 'applied');
+
+      const inbox = (await h.application.inbox()).find((t) => t.id === taskId);
+      assert.equal(inbox?.title, 'Buy paint');
+      assert.equal((await h.sql`SELECT 1 FROM task_tags WHERE task_id = ${taskId}`).length, 1);
+      const [conflict] = await about(taskId);
+      assert.match((await worded(conflict!)).message, /It was moved to the Inbox so that it is not lost\.$/);
+    }
+  });
+
+  it('follows a task that has moved to another project, with nothing to resolve', async () => {
+    const [projectId, garden] = [await project(), await project('Garden')];
+    const shed = await task('Paint the shed', { projectId });
+    await phone(OperationName.moveTask, patch('tasks', shed, { project_id: garden, position: 'a0' }, { project_id: projectId, parent_id: null, position: 'a0' }));
+
+    const taskId = crypto.randomUUID();
+    await desktop(OperationName.createTask, added(taskId, { title: 'Buy wood paint', project_id: projectId, parent_id: shed }));
+
+    assert.deepEqual(await outline(garden), ['Paint the shed', '  Buy wood paint']);
+    assert.deepEqual(await about(taskId), []);
+  });
+
+  it('does the same for what goes in folders and beneath tags', async () => {
+    for (const [table, create, remove, idKey, column] of [
+      ['folders', OperationName.createFolder, OperationName.deleteFolder, 'folderId', 'parent_id'],
+      ['projects', OperationName.createProject, OperationName.deleteFolder, 'folderId', 'folder_id'],
+      ['tags', OperationName.createTag, OperationName.deleteTag, 'tagId', 'parent_id'],
+    ] as const) {
+      const [top, gone, id] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      const make = table === 'projects' ? OperationName.createFolder : create;
+      await perform(make, { [idKey]: top, name: 'Home', parentId: null, position: 'a0' });
+      await perform(make, { [idKey]: gone, name: 'House', parentId: top, position: 'a0' });
+      await perform(remove, { [idKey]: gone });
+
+      const kind = table === 'projects' ? { kind: 'project' } : {};
+      assert.equal(await desktop(create, [{ op: 'PUT', table, id, data: { name: 'Kitchen', position: 'a0', [column]: gone, ...kind } }]), 'applied');
+
+      const [row] = await h.sql`SELECT ${h.sql(column)} AS above FROM ${h.sql(table)} WHERE id = ${id}`;
+      assert.equal(row?.above, top);
+      assert.deepEqual((await about(id)).map((c) => c.kind), ['relocated']);
+    }
+  });
+
+  it('is still refused when whoever asked for it is waiting for the answer', async () => {
+    const projectId = await project();
+    await perform(OperationName.completeProject, { projectId });
+
+    const result = await h.application.execute(request(OperationName.createTask, { taskId: crypto.randomUUID(), projectId, title: 'Buy paint', position: 'a0' }));
+
+    assert.equal(result.outcome === 'rejected' && result.code, 'project_completed');
+  });
+});
+
+describe('finishing or deleting something that has been added to elsewhere', () => {
+  for (const [became, name, column] of [
+    ['deleted', OperationName.deleteTask, 'deleted_at'],
+    ['completed', OperationName.completeTask, 'completed_at'],
+    ['dropped', OperationName.dropTask, 'dropped_at'],
+  ] as const) {
+    it(`keeps what the device had not seen when a task is ${became}`, async () => {
+      const projectId = await project();
+      const walls = await task('Do the walls', { projectId });
+      const sand = await task('Sand', { projectId, parentId: walls });
+      const after = await task('Move in', { projectId, position: 'a1' });
+      // Added on the desktop, one with something beneath it, while the phone was offline.
+      const [paint, buy, tidy] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+      await desktop(OperationName.createTask, added(paint, { title: 'Paint', project_id: projectId, parent_id: walls, position: 'a1' }), { at: '08:30' });
+      await desktop(OperationName.createTask, added(buy, { title: 'Buy paint', project_id: projectId, parent_id: paint }), { at: '08:30' });
+      await desktop(OperationName.createTask, added(tidy, { title: 'Tidy up', project_id: projectId, parent_id: walls, position: 'a2' }), { at: '08:30' });
+
+      const beneath = name === OperationName.dropTask ? [] : [sand];
+      assert.equal(await phone(name, alongside('tasks', walls, column, beneath), { at: '07:15', beneath: [sand] }), 'applied');
+
+      assert.deepEqual((await outline(projectId)).filter((title) => !/walls|Sand/.test(title)), ['Paint', '  Buy paint', 'Tidy up', 'Move in']);
+      assert.deepEqual(await Promise.all([paint, buy, tidy, after].map(isOpen)), [true, true, true, true]);
+      assert.equal(await isOpen(walls), false);
+      assert.deepEqual((await about(paint, buy, tidy, sand, walls)).map((c) => c.entityId).sort(), [paint, tidy].sort());
+      assert.deepEqual(await worded((await about(paint))[0]!), {
+        name: 'Paint',
+        message: `Put in “Do the walls” on the desktop (${on('08:30')}), which was ${became} on the phone (${on('07:15')}). It was moved out so that it is not lost.`,
+        details: [{ label: 'Beneath', before: 'Do the walls', after: 'none' }],
+      });
+      const history = await h.application.history(paint);
+      assert.equal(summariseEntry(paint, history.at(-1)!), `Moved out, as what it was in was ${became}`);
+    });
+  }
+
+  it('moves what the device had not seen to the Inbox when a project goes', async () => {
+    for (const [name, column] of [
+      [OperationName.deleteProject, 'deleted_at'],
+      [OperationName.completeProject, 'completed_at'],
+      [OperationName.dropProject, 'dropped_at'],
+    ] as const) {
+      const projectId = await project();
+      const sand = await task('Sand', { projectId });
+      const [paint, buy] = [crypto.randomUUID(), crypto.randomUUID()];
+      await desktop(OperationName.createTask, added(paint, { title: 'Paint', project_id: projectId }));
+      await desktop(OperationName.createTask, added(buy, { title: 'Buy paint', project_id: projectId, parent_id: paint }));
+
+      const beneath = name === OperationName.dropProject ? [] : [sand];
+      assert.equal(await phone(name, alongside('projects', projectId, column, beneath), { beneath: [sand] }), 'applied');
+
+      const saved = await h.sql`SELECT id, project_id, parent_id FROM tasks WHERE id IN ${h.sql([paint, buy])}`;
+      assert.deepEqual(Object.fromEntries(saved.map((t) => [t.id, [t.project_id, t.parent_id]])), { [paint]: [null, null], [buy]: [null, paint] });
+      assert.deepEqual([await isOpen(paint), await isOpen(buy)], [true, true]);
+      assert.deepEqual((await about(paint, buy, sand)).map((c) => [c.entityId, c.kind]), [[paint, 'relocated']]);
+    }
+  });
+
+  it('leaves alone what had been moved out first, and lists that', async () => {
+    const [projectId, garden] = [await project(), await project('Garden')];
+    const [sand, shed] = [await task('Sand', { projectId }), await task('Paint the shed', { projectId, position: 'a1' })];
+    await desktop(OperationName.moveTask, patch('tasks', shed, { project_id: garden, position: 'a0' }, { project_id: projectId, parent_id: null, position: 'a1' }), { at: '08:30' });
+
+    await phone(OperationName.deleteProject, alongside('projects', projectId, 'deleted_at', [sand, shed]), { at: '07:15' });
+
+    assert.deepEqual([await isOpen(sand), await isOpen(shed)], [false, true]);
+    const [conflict, ...others] = await about(shed);
+    assert.equal(others.length, 0);
+    assert.equal((await worded(conflict!)).message, `Deleted on the phone (${on('07:15')}), but that could not be done. It had been moved out of “Redecorate” by then.`);
+  });
+
+  it('keeps a tag added beneath one that is deleted', async () => {
+    const [people, family, friends] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await perform(OperationName.createTag, { tagId: people, name: 'People', parentId: null, position: 'a0' });
+    await perform(OperationName.createTag, { tagId: family, name: 'Family', parentId: people, position: 'a0' });
+    await desktop(OperationName.createTag, [{ op: 'PUT', table: 'tags', id: friends, data: { name: 'Friends', parent_id: people, position: 'a1' } }]);
+
+    const entries = [people, family].flatMap((id) => patch('tags', id, { deleted_at: '2026-11-13T07:15:00.000Z' }, { deleted_at: null }));
+    assert.equal(await phone(OperationName.deleteTag, entries), 'applied');
+
+    const left = await h.sql`SELECT id, parent_id FROM tags WHERE deleted_at IS NULL AND id IN ${h.sql([people, family, friends])}`;
+    assert.deepEqual(left.map((t) => [t.id, t.parent_id]), [[friends, null]]);
+    assert.deepEqual((await about(friends)).map((c) => c.kind), ['relocated']);
+  });
+
+  it('takes everything along when the application is used directly', async () => {
+    const projectId = await project();
+    const taskId = await task('Sand', { projectId });
+
+    await perform(OperationName.deleteProject, { projectId });
+
+    assert.equal(await isOpen(taskId), false);
+    assert.deepEqual(await about(taskId), []);
   });
 });
 

@@ -97,9 +97,23 @@ export function summariseEntry(itemId: string, { operation, changes }: HistoryEn
   if (own?.kind === 'create' && (operation === OperationName.completeTask || operation === OperationName.skipTask)) return 'Created as the next occurrence';
   // Completing that one again brings this one back under the same id, with this in its history.
   if (own?.kind === 'delete' && operation === OperationName.reopenTask) return 'Removed, as the one before it was reopened';
+  if (own?.kind === 'update' && operation in ending && !['completed_at', 'dropped_at', 'deleted_at'].some((column) => column in (own.after ?? {}))) {
+    return `Moved out, as what it was in was ${ending[operation]}`;
+  }
   if (!own && operation === OperationName.deleteTag) return 'Tag deleted';
   return summariseOperation(operation);
 }
+
+const ending: Record<string, string> = {
+  [OperationName.completeTask]: 'completed',
+  [OperationName.completeProject]: 'completed',
+  [OperationName.dropTask]: 'dropped',
+  [OperationName.skipTask]: 'dropped',
+  [OperationName.dropProject]: 'dropped',
+  [OperationName.deleteTask]: 'deleted',
+  [OperationName.deleteProject]: 'deleted',
+  [OperationName.deleteTag]: 'deleted',
+};
 
 const clients: Record<string, string> = { web: 'You, on the desktop', android: 'You, on the phone', transcription: 'Automatic transcription' };
 

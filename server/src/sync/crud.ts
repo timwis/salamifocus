@@ -55,7 +55,7 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
     else groups.push({ ...metadata, entries: [entry] });
   }
 
-  return groups.map(({ opId, name, performedAt, entries: group }) => {
+  return groups.map(({ opId, name, performedAt, beneath, entries: group }) => {
     const base = { opId: opId ?? `unidentified:${crypto.randomUUID()}`, name: name ?? 'unknown', performedAt, seen: seenIn(group), attempted: attemptedIn(group), submitted: group };
     if (opId === null || name === null) {
       return { ...base, args: null, invalid: { code: 'missing_metadata', reason: 'The change was not tagged with an operation.' } };
@@ -63,7 +63,7 @@ export function operationsFromCrud(entries: CrudEntry[]): SubmittedOperation[] {
     const translate = translators[name];
     if (!translate) return { ...base, args: null };
     try {
-      return { ...base, args: translate(group) };
+      return { ...base, args: translate(group, beneath) };
     } catch (error) {
       if (!(error instanceof Malformed)) throw error;
       return { ...base, args: null, invalid: { code: 'malformed_operation', reason: error.message } };
@@ -109,10 +109,11 @@ interface Metadata {
   opId: string | null;
   name: string | null;
   performedAt: string | null;
+  beneath: string[] | undefined;
 }
 
 function readMetadata(metadata: string | null | undefined): Metadata {
-  const none = { opId: null, name: null, performedAt: null };
+  const none = { opId: null, name: null, performedAt: null, beneath: undefined };
   if (!metadata) return none;
   try {
     const parsed = JSON.parse(metadata);
@@ -120,6 +121,7 @@ function readMetadata(metadata: string | null | undefined): Metadata {
       opId: typeof parsed?.op_id === 'string' && parsed.op_id !== '' ? parsed.op_id : null,
       name: typeof parsed?.op === 'string' ? parsed.op : null,
       performedAt: typeof parsed?.at === 'string' && !Number.isNaN(Date.parse(parsed.at)) ? new Date(parsed.at).toISOString() : null,
+      beneath: Array.isArray(parsed?.beneath) ? parsed.beneath : undefined,
     };
   } catch {
     return none;
@@ -159,7 +161,10 @@ function onlyUpdate(entries: CrudEntry[], table: string, allowed: string[]): { i
 /** A column's new value, or undefined when the update leaves it alone. */
 const changed = (data: Record<string, unknown>, column: string) => (column in data ? data[column] : undefined);
 
-const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
+/** The rows an operation changed besides the item it is about, which comes first: what the user saw go along with it. */
+const alongside = (entries: CrudEntry[], table: string) => entries.slice(1).flatMap((entry) => (entry.op === 'PATCH' && entry.table === table ? [entry.id] : []));
+
+const translators: Record<string, (entries: CrudEntry[], beneath: string[] | undefined) => unknown> = {
   [OperationName.captureText](entries) {
     if (entries.length !== 2) throw new Malformed('A capture writes exactly one task and one capture.');
     const task = single(entries, 'PUT', 'tasks');
@@ -239,16 +244,16 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
         throw new Malformed('A completion only completes the tasks beneath it and adds the next occurrence.');
       }
     }
-    return { taskId: id, completedAt: data.completed_at };
+    return { taskId: id, completedAt: data.completed_at, beneath: alongside(entries, 'tasks') };
   },
 
-  [OperationName.dropTask](entries) {
+  [OperationName.dropTask](entries, beneath) {
     const { id, data } = onlyUpdate(entries, 'tasks', ['dropped_at']);
     if (typeof data.dropped_at !== 'string') throw new Malformed('A drop must set when the task was dropped.');
-    return { taskId: id, droppedAt: data.dropped_at };
+    return { taskId: id, droppedAt: data.dropped_at, beneath };
   },
 
-  [OperationName.skipTask](entries) {
+  [OperationName.skipTask](entries, beneath) {
     // The dropped occurrence comes first; then the client's own copy of the next one, which the server works out.
     const [drop, ...successor] = entries;
     const { id, data } = onlyUpdate(drop ? [drop] : [], 'tasks', ['dropped_at']);
@@ -256,7 +261,7 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
     if (successor.some((entry) => entry.op !== 'PUT' || (entry.table !== 'tasks' && entry.table !== 'task_tags'))) {
       throw new Malformed('A skip only adds the next occurrence and its tags.');
     }
-    return { taskId: id, droppedAt: data.dropped_at };
+    return { taskId: id, droppedAt: data.dropped_at, beneath };
   },
 
   [OperationName.deleteTask](entries) {
@@ -269,7 +274,7 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
         throw new Malformed('Deleting a task only deletes it and the tasks beneath it.');
       }
     }
-    return { taskId: id, deletedAt: data.deleted_at };
+    return { taskId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tasks') };
   },
 
   [OperationName.reopenTask](entries) {
@@ -416,13 +421,13 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
         throw new Malformed('Completing a project only completes it and its tasks.');
       }
     }
-    return { projectId: id, completedAt: data.completed_at };
+    return { projectId: id, completedAt: data.completed_at, beneath: alongside(entries, 'tasks') };
   },
 
-  [OperationName.dropProject](entries) {
+  [OperationName.dropProject](entries, beneath) {
     const { id, data } = onlyUpdate(entries, 'projects', ['dropped_at']);
     if (typeof data.dropped_at !== 'string') throw new Malformed('A drop must set when the project was dropped.');
-    return { projectId: id, droppedAt: data.dropped_at };
+    return { projectId: id, droppedAt: data.dropped_at, beneath };
   },
 
   [OperationName.reopenProject](entries) {
@@ -441,7 +446,7 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
         throw new Malformed('Deleting a project only deletes it and its tasks.');
       }
     }
-    return { projectId: id, deletedAt: data.deleted_at };
+    return { projectId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tasks') };
   },
 
   [OperationName.createTag](entries) {
@@ -472,7 +477,7 @@ const translators: Record<string, (entries: CrudEntry[]) => unknown> = {
         throw new Malformed('Deleting a tag only deletes it and the tags beneath it, and takes them off tasks.');
       }
     }
-    return { tagId: id, deletedAt: data.deleted_at };
+    return { tagId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tags') };
   },
 
   [OperationName.tagTask](entries) {

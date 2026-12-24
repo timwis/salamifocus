@@ -4,7 +4,8 @@ import { resolveConflict } from './conflicts.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
-import { checkParent, moveWithChildren, nestTask } from './prerequisites.ts';
+import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, raiseLanded } from './containers.ts';
+import { checkParent, nestTask } from './prerequisites.ts';
 import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, tagOperations } from './tags.ts';
@@ -211,7 +212,8 @@ export interface CreateTaskArgs {
 
 /**
  * Adds a task, with any tags, as one operation. Like any task, it waits in
- * the Inbox until it has both a project and a tag.
+ * the Inbox until it has both a project and a tag. One a device put in
+ * something finished or deleted elsewhere goes to the nearest open place.
  */
 export const createTask: OperationDefinition<CreateTaskArgs> = {
   name: OperationName.createTask,
@@ -242,15 +244,22 @@ export const createTask: OperationDefinition<CreateTaskArgs> = {
       throw new Rejection('invalid_position', 'Only tasks in a project have a position.');
     }
     if (await mutations.exists('task', taskId)) throw new Rejection('already_exists', 'Something with that id already exists.');
-    if (projectId !== null) await checkOpenProject(mutations, projectId);
-    if (parentId !== null) await checkParent(mutations, projectId, parentId);
+    const meant = { projectId, parentId };
+    // So that nothing it goes in is finished or deleted meanwhile.
+    if (projectId !== null || parentId !== null) await mutations.lock('task-hierarchy');
+    const place = mutations.performed.shown ? await nearestOpenPlace(mutations, meant) : { ...meant, closed: null, after: null };
+    if (!mutations.performed.shown) {
+      if (projectId !== null) await checkOpenProject(mutations, projectId);
+      if (parentId !== null) await checkParent(mutations, projectId, parentId);
+    }
     await mutations.create('task', taskId, {
       title: normaliseTitle(title),
-      project_id: projectId,
-      ...(parentId !== null ? { parent_id: parentId } : {}),
-      position,
+      project_id: place.projectId,
+      ...(place.parentId !== null ? { parent_id: place.parentId } : {}),
+      position: place.closed ? await positionIn(mutations, place, place.after) : position,
       created_at: createdAt,
     });
+    await raiseLanded(mutations, taskId, meant, place);
     for (const link of tags) {
       // A tag deleted on another device is left off rather than losing the task with it; it waits in the Inbox.
       if ((await mutations.read('tag', link.tagId))?.deleted_at) continue;
@@ -278,24 +287,27 @@ export const editTaskNote: OperationDefinition<EditTaskNoteArgs> = {
 export interface CompleteTaskArgs {
   taskId: string;
   completedAt: string;
+  /** The unfinished tasks beneath it that the user agreed to complete with it, or undefined for whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 /**
- * Completes a task, and with it every unfinished task beneath it; any repeats among those end there. Completing a
+ * Completes a task, and with it the unfinished tasks beneath it; any repeats among those end there. Completing a
  * repeating task creates its next occurrence. A client asks the user before completing anything beneath.
  */
 export const completeTask: OperationDefinition<CompleteTaskArgs> = {
   name: OperationName.completeTask,
   parse(input, now) {
     const a = args.record(input);
-    return { taskId: args.uuid(a, 'taskId'), completedAt: args.timestamp(a, 'completedAt', now) };
+    return { taskId: args.uuid(a, 'taskId'), completedAt: args.timestamp(a, 'completedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { taskId, completedAt }) {
+  async apply(mutations, { taskId, completedAt, beneath }) {
     await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     // Completed on two devices (or dropped or deleted on the other): the first stands, and creates the one next occurrence.
     if (task.completed_at !== null || task.dropped_at !== null || task.deleted_at !== null) return;
+    await keepUnseen(mutations, { entity: 'task', row: task, end: 'completed_at', at: completedAt }, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
     for (const t of beneathOf(taskId, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {
       if (t.completed_at === null) await mutations.update('task', t.id as string, { completed_at: completedAt });
@@ -308,19 +320,22 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
 export interface DropTaskArgs {
   taskId: string;
   droppedAt: string;
+  /** The unfinished tasks beneath it on the device, or undefined to drop whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 const parseDrop = (input: unknown, now: string): DropTaskArgs => {
   const a = args.record(input);
-  return { taskId: args.uuid(a, 'taskId'), droppedAt: args.timestamp(a, 'droppedAt', now) };
+  return { taskId: args.uuid(a, 'taskId'), droppedAt: args.timestamp(a, 'droppedAt', now), beneath: args.optionalUuids(a, 'beneath') };
 };
 
 /** Marks a task dropped, unless it is already completed, dropped or deleted, returning the task when it did. */
-async function markDropped(mutations: Mutations, { taskId, droppedAt }: DropTaskArgs): Promise<Row | null> {
+async function markDropped(mutations: Mutations, { taskId, droppedAt, beneath }: DropTaskArgs): Promise<Row | null> {
   await mutations.lock('task-hierarchy');
   const task = await mutations.read('task', taskId);
   if (!task) throw new Rejection('not_found', 'That task no longer exists.');
   if (task.completed_at !== null || task.dropped_at !== null || task.deleted_at !== null) return null;
+  await keepUnseen(mutations, { entity: 'task', row: task, end: 'dropped_at', at: droppedAt }, beneath);
   await mutations.update('task', taskId, { dropped_at: droppedAt });
   return task;
 }
@@ -347,23 +362,26 @@ export const skipTask: OperationDefinition<DropTaskArgs> = {
 export interface DeleteTaskArgs {
   taskId: string;
   deletedAt: string;
+  /** The tasks beneath it that the user agreed to delete with it, or undefined for whatever is there (see `keepUnseen`). */
+  beneath: string[] | undefined;
 }
 
 /**
- * Deletes a task and everything beneath it: no view shows them again, but they are kept, with this operation in each
+ * Deletes a task and what is beneath it: no view shows them again, but they are kept, with this operation in each
  * one's history. A client asks the user first when there is anything beneath.
  */
 export const deleteTask: OperationDefinition<DeleteTaskArgs> = {
   name: OperationName.deleteTask,
   parse(input, now) {
     const a = args.record(input);
-    return { taskId: args.uuid(a, 'taskId'), deletedAt: args.timestamp(a, 'deletedAt', now) };
+    return { taskId: args.uuid(a, 'taskId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath') };
   },
-  async apply(mutations, { taskId, deletedAt }) {
+  async apply(mutations, { taskId, deletedAt, beneath }) {
     await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task) throw new Rejection('not_found', 'That task no longer exists.');
     if (task.deleted_at !== null) return;
+    await keepUnseen(mutations, { entity: 'task', row: task, end: 'deleted_at', at: deletedAt }, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
     for (const t of [task, ...beneathOf(taskId, tasks, (t) => t.deleted_at === null)]) {
       await mutations.update('task', t.id as string, { deleted_at: deletedAt });
@@ -519,16 +537,20 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
     await mutations.lock('task-hierarchy');
     const task = await mutations.read('task', taskId);
     if (!task || task.deleted_at !== null) throw new Rejection('not_found', 'That task no longer exists.');
+    // Its own prerequisites, to any depth, go wherever it goes.
+    const moveTo = async (at: string | null) => {
+      await mutations.edit('task', taskId, { project_id: projectId, parent_id: null, position: at });
+      await moveChildren(mutations, taskId, task.project_id as string | null, projectId);
+    };
     if (projectId === null) {
       if (position) throw new Rejection('invalid_position', 'Only tasks in a project have a position.');
-      await moveWithChildren(mutations, task, null, null);
-      return;
+      return moveTo(null);
     }
     const next = position === undefined ? (task.position as string | null) : position;
     const badPosition = next === null ? 'A task in a project needs a position.' : positionProblem(next);
     if (badPosition) throw new Rejection('invalid_position', badPosition);
     await checkOpenProject(mutations, projectId);
-    await moveWithChildren(mutations, task, projectId, next);
+    await moveTo(next);
   },
 };
 

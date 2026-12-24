@@ -10,6 +10,8 @@ export const ConflictKind = {
   overwritten: 'overwritten',
   /** The server could not apply a change, because of something done elsewhere first. */
   refused: 'refused',
+  /** What something was put in had been finished or deleted elsewhere, so it is somewhere else. */
+  relocated: 'relocated',
 } as const;
 
 export type ConflictKind = (typeof ConflictKind)[keyof typeof ConflictKind];
@@ -30,6 +32,8 @@ export interface ConflictDetails {
   changes: ChangeView[];
   /** Why a change was refused. */
   reason?: string;
+  /** What something was put in, and what became of that. */
+  container?: { id: string; became?: 'completed' | 'dropped' | 'deleted' };
 }
 
 export interface Conflict {
@@ -75,7 +79,7 @@ const whereAndWhen = (edit: ConflictEdit | null, now: Date) => (edit ? `${where(
 /** The ids of the items a conflict refers to, whose names `describeConflict` needs. */
 export function itemsIn({ entityId, details }: Conflict): string[] {
   const values = details.changes.flatMap(({ before, after }) => [...Object.entries(before ?? {}), ...Object.entries(after ?? {})]);
-  return [...new Set([entityId, ...values.flatMap(([column, value]) => (column.endsWith('_id') && typeof value === 'string' ? [value] : []))])];
+  return [...new Set([entityId, ...(details.container ? [details.container.id] : []), ...values.flatMap(([column, value]) => (column.endsWith('_id') && typeof value === 'string' ? [value] : []))])];
 }
 
 /** A conflict in words, given what the items it refers to are called now, by id. */
@@ -83,7 +87,7 @@ export function describeConflict(conflict: Conflict, names: Record<string, strin
   const { entity, entityId, details } = conflict;
   return {
     name: entity === 'setting' ? 'Settings' : (names[entityId] ?? nameGiven(conflict) ?? 'Something since removed'),
-    message: messageOf(conflict, now),
+    message: messageOf(conflict, names, now),
     details: describeChanges({ changes: details.changes, names }, now),
   };
 }
@@ -95,13 +99,19 @@ function nameGiven({ entityId, details }: Conflict): string | null {
   return typeof name === 'string' ? name : null;
 }
 
-function messageOf({ kind, details }: Conflict, now: Date): string {
-  const { edit, other, reason } = details;
+function messageOf({ kind, details }: Conflict, names: Record<string, string>, now: Date): string {
+  const { edit, other, reason, container } = details;
   switch (kind) {
     case ConflictKind.overwritten:
       return `Changed in two places. The change made ${whereAndWhen(edit, now)} replaced the one made ${whereAndWhen(other, now)}.`;
     case ConflictKind.refused:
       return `${summariseOperation(edit.operation)} ${whereAndWhen(edit, now)}, but that could not be done. ${reason ?? ''}`.trim();
+    case ConflictKind.relocated: {
+      const name = names[container?.id ?? ''];
+      const became = container?.became ? `, which was ${container.became} ${whereAndWhen(other, now)}` : ', which is no longer there';
+      const toInbox = details.changes.some(({ after }) => after?.project_id === null);
+      return `Put in ${name === undefined ? 'something' : `“${name}”`} ${whereAndWhen(edit, now)}${became}. It was moved ${toInbox ? 'to the Inbox' : 'out'} so that it is not lost.`;
+    }
     default:
       return `Something done ${whereAndWhen(edit, now)} needs checking.`;
   }

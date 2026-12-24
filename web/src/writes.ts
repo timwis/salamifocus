@@ -111,7 +111,6 @@ export function setTaskRepeat(taskId: string, mode: RepeatMode | null) {
  * the repeat. A repeating task with no `how` is left alone and this answers true, so the user can be asked.
  */
 export function dropTask(taskId: string, how?: 'skip' | 'completely'): Promise<boolean> {
-  const metadata = operationMetadata(how === 'skip' ? OperationName.skipTask : OperationName.dropTask);
   const droppedAt = new Date().toISOString();
   return db.writeTransaction(async (tx) => {
     const task = await tx.getOptional<{ repeat_mode: RepeatMode | null }>(
@@ -120,6 +119,8 @@ export function dropTask(taskId: string, how?: 'skip' | 'completely'): Promise<b
     );
     if (!task) return false;
     if (task.repeat_mode && !how) return true;
+    const beneath = (await openBeneath(tx, taskId)).map((t) => t.id);
+    const metadata = operationMetadata(how === 'skip' ? OperationName.skipTask : OperationName.dropTask, undefined, undefined, beneath);
     await tx.execute('UPDATE tasks SET dropped_at = ?, _metadata = ? WHERE id = ?', [droppedAt, metadata, taskId]);
     if (how === 'skip') await createSuccessor(tx, taskId, droppedAt, metadata);
     return false;
@@ -419,10 +420,7 @@ export function completeProject(projectId: string, confirmed = false): Promise<I
   const completedAt = new Date().toISOString();
   return db.writeTransaction(async (tx) => {
     if (!(await tx.getOptional('SELECT 1 FROM projects WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL', [projectId]))) return null;
-    const open = await tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(
-      `SELECT t.id, t.repeat_mode FROM tasks t WHERE t.project_id = ? AND ${openCondition}`,
-      [projectId],
-    );
+    const open = await openIn(tx, projectId);
     if (open.length > 0 && !confirmed) return { unfinished: open.length, repeating: open.filter((t) => t.repeat_mode).length };
     // The project comes first: the server reads the operation from it.
     await tx.execute('UPDATE projects SET completed_at = ?, _metadata = ? WHERE id = ?', [completedAt, metadata, projectId]);
@@ -433,12 +431,19 @@ export function completeProject(projectId: string, confirmed = false): Promise<I
 
 /** Drops a project or single-action list, and with it, while it stays dropped, every task inside. */
 export function dropProject(projectId: string) {
-  return write(OperationName.dropProject, 'UPDATE projects SET dropped_at = ?, _metadata = ? WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL', (m) => [
-    new Date().toISOString(),
-    m,
-    projectId,
-  ]);
+  return db.writeTransaction(async (tx) => {
+    const beneath = (await openIn(tx, projectId)).map((t) => t.id);
+    await tx.execute('UPDATE projects SET dropped_at = ?, _metadata = ? WHERE id = ? AND completed_at IS NULL AND dropped_at IS NULL', [
+      new Date().toISOString(),
+      operationMetadata(OperationName.dropProject, undefined, undefined, beneath),
+      projectId,
+    ]);
+  });
 }
+
+/** The unfinished tasks in a project. */
+const openIn = (tx: Transaction, projectId: string) =>
+  tx.getAll<{ id: string; repeat_mode: RepeatMode | null }>(`SELECT t.id, t.repeat_mode FROM tasks t WHERE t.project_id = ? AND ${openCondition}`, [projectId]);
 
 /** Brings back a completed or dropped project or single-action list. */
 export function reopenProject(projectId: string) {
