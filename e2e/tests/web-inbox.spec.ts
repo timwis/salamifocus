@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { network } from '../support/network.ts';
 import { server } from '../support/server.ts';
-import { run, signIn, status } from '../support/web.ts';
+import { open, run, signIn, status } from '../support/web.ts';
 
 const inbox = (page: Page) => page.getByRole('list', { name: 'Inbox' });
 
@@ -249,7 +249,7 @@ test('C captures to the Inbox from any perspective and puts focus back where it 
   const garage = `Garage ${run}-capture`;
   await phone.createProject(garage, { position: 'Zwk' });
   await signIn(page);
-  await page.goto(`/projects/${projectId}`);
+  await open(page, `/projects/${projectId}`);
   await page.keyboard.press('2');
   const projectItem = (name: string) => page.getByRole('tree', { name: 'Folders and projects' }).getByRole('treeitem', { name, exact: true });
   const project = projectItem(shed);

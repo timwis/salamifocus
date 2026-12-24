@@ -50,8 +50,9 @@ test('the folder each Actionable perspective shows is chosen in Settings, and it
   await page.keyboard.press('4');
   await expect(page.getByRole('heading', { name: 'Personal', level: 2 })).toBeVisible();
 
-  // Choose the folders in Settings; Escape closes it and focus goes back where it was.
-  const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-key'));
+  // Choose the folders in Settings; Escape closes it and focus goes back to the sidebar, whose rows have changed.
+  const sidebarFocus = page.locator('[data-region="sidebar"] :focus');
+  await expect(sidebarFocus).toHaveCount(1);
   await page.keyboard.press(',');
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByLabel('Personal folder')).toBeFocused();
@@ -59,7 +60,7 @@ test('the folder each Actionable perspective shows is chosen in Settings, and it
   await settings.getByLabel('Work folder').selectOption({ label: `Work (${run})` });
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
-  expect(await page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe(focused);
+  await expect(sidebarFocus).toHaveCount(1);
   await expect.poll(async () => (await server.settings()).folders).toEqual({ personal, work });
 
   const lowHeading = `@Workbench : Sluggish`;

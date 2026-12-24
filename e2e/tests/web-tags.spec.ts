@@ -3,7 +3,7 @@ import type { TagNode } from '@salamifocus/domain';
 import { SimulatedDevice } from '../support/device.ts';
 import { network } from '../support/network.ts';
 import { server } from '../support/server.ts';
-import { run, sidebarOutline, signIn, tagItem, tagSidebar } from '../support/web.ts';
+import { open, run, sidebarOutline, signIn, tagItem, tagSidebar } from '../support/web.ts';
 
 test.afterEach(() => network.online());
 
@@ -21,7 +21,7 @@ test('tags are created, nested, reordered and renamed from the keyboard', async 
   const anchor = `Anchor tag ${run}`;
   const { tagId } = await phone.createTag(anchor);
   await signIn(page);
-  await page.goto(`/tags/${tagId}`);
+  await open(page, `/tags/${tagId}`);
   await page.keyboard.press('3');
   await expect(tagItem(page, anchor)).toBeFocused();
   const outline = () => sidebarOutline(page, tagSidebar(page));

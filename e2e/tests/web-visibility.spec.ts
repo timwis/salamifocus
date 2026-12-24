@@ -1,24 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
-import { run, sidebar, signIn, treeItem } from '../support/web.ts';
-
-/** A project's rows as shown, children indented beneath their parents, without this run's suffix. Read in one go, as rows come and go. */
-async function shownOutline(page: Page, project: string): Promise<string[]> {
-  return page
-    .getByRole('list', { name: project })
-    .getByRole('listitem')
-    .evaluateAll(
-      (rows, suffix) =>
-        rows.map((row) => {
-          // Rows have no level where the outline is not the project's own order, as under Available.
-          const level = Number(row.getAttribute('aria-level') ?? 1);
-          const title = row.querySelector('.task-title')?.textContent ?? '';
-          return `${'  '.repeat(level - 1)}${title.replace(` ${suffix}`, '')}`;
-        }),
-      run,
-    );
-}
+import { open, run, shownOutline, sidebar, signIn, treeItem } from '../support/web.ts';
 
 const choice = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name });
 
@@ -147,7 +130,7 @@ test('P pauses a project from the sidebar: it stays selectable and marked, and i
   await expect(boxes).toContainText('Project paused');
 
   // The sidebar button resumes it, as P would.
-  await page.goto(`/projects/${projectId}?show=available`);
+  await open(page, `/projects/${projectId}?show=available`);
   await page.keyboard.press('2');
   await expect(item).toBeFocused();
   await page.getByRole('button', { name: `Resume ${move}` }).click();

@@ -3,7 +3,7 @@ import { RepeatMode, successorId } from '@salamifocus/domain';
 import { SimulatedDevice } from '../support/device.ts';
 import { network } from '../support/network.ts';
 import { server } from '../support/server.ts';
-import { run, signIn } from '../support/web.ts';
+import { open, run, signIn } from '../support/web.ts';
 
 // Dates are typed, shown and repeated in the user's own time zone; London is UTC in November.
 test.use({ timezoneId: 'Europe/London' });
@@ -13,7 +13,7 @@ const wednesday = new Date('2026-11-18T09:00:00.000Z');
 
 async function openProject(page: Page, projectId: string) {
   await signIn(page);
-  await page.goto(`/projects/${projectId}`);
+  await open(page, `/projects/${projectId}`);
   await page.keyboard.press('2');
   await page.keyboard.press('Tab');
 }

@@ -1,11 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
-import { run, signIn } from '../support/web.ts';
+import { open, run, signIn } from '../support/web.ts';
 
 async function openProject(page: Page, projectId: string) {
   await signIn(page);
-  await page.goto(`/projects/${projectId}`);
+  await open(page, `/projects/${projectId}`);
   await page.keyboard.press('2');
   await page.keyboard.press('Tab');
 }

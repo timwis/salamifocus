@@ -1,19 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SimulatedDevice } from '../support/device.ts';
 import { server } from '../support/server.ts';
-import { run, signIn, treeItem } from '../support/web.ts';
-
-/** A project's rows as shown, children indented beneath their parents, without this run's suffix. */
-async function shownOutline(page: Page, project: string): Promise<string[]> {
-  const rows = await page.getByRole('list', { name: project }).getByRole('listitem').all();
-  return Promise.all(
-    rows.map(async (row) => {
-      const level = Number(await row.getAttribute('aria-level'));
-      const title = (await row.locator('.task-title').textContent()) ?? '';
-      return `${'  '.repeat(level - 1)}${title.replace(` ${run}`, '')}`;
-    }),
-  );
-}
+import { open, run, shownOutline, signIn, treeItem } from '../support/web.ts';
 
 async function serverOutline(projectId: string): Promise<string[]> {
   const [outline] = await server.projects([projectId]);
@@ -92,7 +80,7 @@ test('a parent shows as blocked until its last prerequisite is completed, and th
   const { taskId: compile } = await phone.createTask(projectId, `Compile the report ${run}`, 'a0');
   await phone.createTask(projectId, `Email Steve to request the document ${run}`, 'a0', compile);
   await signIn(page);
-  await page.goto(`/projects/${projectId}`);
+  await open(page, `/projects/${projectId}`);
   await page.keyboard.press('2');
   await page.keyboard.press('Tab');
   const rows = page.getByRole('list', { name: report }).getByRole('listitem');
@@ -123,7 +111,7 @@ test('moving a task to another project takes its prerequisites with it', async (
   await phone.createTask(from, `Measure the room ${run}`, 'a0', chair);
   await phone.createTask(from, `Book the van ${run}`, 'a1');
   await signIn(page);
-  await page.goto(`/projects/${from},${to}`);
+  await open(page, `/projects/${from},${to}`);
   await page.keyboard.press('2');
   await page.keyboard.press('Tab');
   await expect.poll(() => shownOutline(page, office)).toEqual(['Set up the desk', '  Order a chair', '    Measure the room', 'Book the van']);
