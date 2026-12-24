@@ -43,4 +43,4 @@ ADR 0005 stores defer and due dates as exact moments in time, with no record of 
 **Consequences.**
 
 - If the user moves to another time zone, a repeating task keeps counting in the old one. Its dates are still displayed in the device's own zone. To move a rule to the new zone, the user sets the task to not repeat and then back. Choosing a different repeat option also records the device's current zone.
-- Android must do the same calendar arithmetic, including how it handles a time that doesn't exist because the clocks went forward (it uses the offset from before the change).
+- Android must do the same calendar arithmetic, including how it handles a time that doesn't exist because the clocks went forward (it uses the offset from before the change) and one that comes twice because they went back (it takes the first).

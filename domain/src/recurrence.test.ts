@@ -52,6 +52,16 @@ test('the other date keeps its spacing and time of day, through a change of the 
   });
 });
 
+test('a time the clocks skip is read with the offset from before, and one that comes twice is the first, in any zone', () => {
+  const defers = (deferUntil: string, repeatTimeZone: string) => next({ deferUntil, repeatTimeZone }, deferUntil).deferUntil;
+  // 01:30 on 28 Mar in London and 02:30 on 14 Mar in New York do not exist: an hour later by the clock.
+  assert.equal(defers('2027-02-28T01:30:00.000Z', london), '2027-03-28T01:30:00.000Z');
+  assert.equal(defers('2027-02-14T07:30:00.000Z', 'America/New_York'), '2027-03-14T07:30:00.000Z');
+  // 01:30 comes twice on 31 Oct in London and on 7 Nov in New York, first in summer time.
+  assert.equal(next({ deferUntil: '2027-08-31T00:30:00.000Z' }, '2027-10-01T09:00:00.000Z').deferUntil, '2027-10-31T00:30:00.000Z');
+  assert.equal(defers('2027-10-07T05:30:00.000Z', 'America/New_York'), '2027-11-07T05:30:00.000Z');
+});
+
 test('dates are counted in the rule’s own time zone', () => {
   // Midnight on 1 Dec in Auckland is still 30 Nov in UTC.
   const task = { deferUntil: '2026-11-30T11:00:00.000Z', repeatTimeZone: 'Pacific/Auckland' };

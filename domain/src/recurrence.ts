@@ -122,10 +122,12 @@ interface LocalTime extends LocalDate {
   millisecond: number;
 }
 
+const dayLength = 86_400_000;
+
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
 const daysBetween = (from: LocalDate, to: LocalDate) =>
-  (Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) / 86_400_000;
+  (Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) / dayLength;
 
 /** The date `count` months on, on `day` or the month's last day if it has fewer. */
 function monthsLater(from: LocalDate, count: number, day: number): LocalDate {
@@ -174,11 +176,16 @@ function offsetAt(instant: number, zone: string): number {
   return Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second, local.millisecond) - instant;
 }
 
-/** The instant a local time names in the zone. A time skipped when the clocks go forward is read with the earlier offset. */
+/**
+ * The instant a local time names in the zone. A time skipped when the clocks go forward is read with the offset from
+ * before the change, and one that comes twice when they go back is the first.
+ */
 function instantIn(local: LocalTime, zone: string): string {
   const asUtc = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second, local.millisecond);
-  const guess = asUtc - offsetAt(asUtc, zone);
-  return new Date(asUtc - offsetAt(guess, zone)).toISOString();
+  // The offsets a day either side are those before and after any change near the time.
+  const [before, after] = [offsetAt(asUtc - dayLength, zone), offsetAt(asUtc + dayLength, zone)];
+  const offset = [before, after].find((offset) => offsetAt(asUtc - offset, zone) === offset) ?? before;
+  return new Date(asUtc - offset).toISOString();
 }
 
 // Ids of the rows a completion creates are worked out from the completed task, not chosen at random, so every
