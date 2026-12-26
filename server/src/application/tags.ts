@@ -214,7 +214,8 @@ export const untagTask: OperationDefinition<UntagTaskArgs> = {
     const task = await mutations.read('task', taskId);
     if (!task) return;
     const link = await mutations.taskTagId(taskId, tagId);
-    if (link === null) return;
+    // While the tag is deleted, a conflict holds on to it for the tasks it was put on.
+    if (link === null) return mutations.withdraw(tagId, ({ entity, after }) => entity === 'task_tag' && after?.task_id === taskId);
     await mutations.delete('task_tag', link);
     if (!mutations.performed.shown || task.deleted_at === null) return;
     const { after: before } = tagged(taskId, { taskTagId: link, tagId });

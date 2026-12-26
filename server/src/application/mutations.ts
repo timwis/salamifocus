@@ -159,12 +159,27 @@ export class Mutations {
   /** Tells the user of changes to something deleted, in one conflict however many there are. */
   async raiseDeleted(entity: Entity, id: string, { edit, other, changes }: { edit: ConflictEdit; other?: ConflictEdit; changes: ChangeView[] }): Promise<void> {
     if (changes.length === 0) return;
-    const existing = (await this.list('conflict', { column: 'entity_id', value: id })).find((c) => c.kind === ConflictKind.deleted && c.resolved_at === null);
+    const existing = await this.#deletedConflict(id);
     if (!existing) {
       return this.raise(ConflictKind.deleted, entity, id, { edit, other: other ?? (await this.lastEdit(entity, id, ['deleted_at'])), changes });
     }
     const details = existing.details as unknown as ConflictDetails;
     await this.update('conflict', existing.id as string, { details: { ...details, edit, changes: merged([...details.changes, ...changes]) } as never });
+  }
+
+  /** Forgets changes to something deleted that have been taken back since, dealing with the conflict once none are left. */
+  async withdraw(id: string, takenBack: (change: ChangeView) => boolean): Promise<void> {
+    const conflict = await this.#deletedConflict(id);
+    if (!conflict) return;
+    const details = conflict.details as unknown as ConflictDetails;
+    const changes = details.changes.filter((change) => !takenBack(change));
+    if (changes.length === details.changes.length) return;
+    await this.update('conflict', conflict.id as string, changes.length === 0 ? { resolved_at: this.now } : { details: { ...details, changes } as never });
+  }
+
+  /** The conflict, not dealt with yet, about changes to something deleted. */
+  async #deletedConflict(id: string): Promise<Row | undefined> {
+    return (await this.list('conflict', { column: 'entity_id', value: id })).find((c) => c.kind === ConflictKind.deleted && c.resolved_at === null);
   }
 
   /** Records that an edit met something done on another device, for the user to deal with. */

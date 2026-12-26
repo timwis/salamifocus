@@ -781,6 +781,25 @@ describe('an edit on one device and a deletion on another', () => {
     const tagged = await h.sql`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`;
     assert.deepEqual(new Set(tagged.map((t) => t.task_id)), new Set([before, unseen, after, created]));
   });
+
+  it('does not hold on to it for a task it was taken off again', async () => {
+    const tagId = crypto.randomUUID();
+    await perform(OperationName.createTag, { tagId, name: 'Errands', parentId: null, position: 'a0' });
+    const [milk, stamps] = [await task('Buy milk'), await task('Buy stamps')];
+    await desktop(OperationName.deleteTag, patch('tags', tagId, { deleted_at: deletedAt }, { deleted_at: null }));
+    const links = [milk, stamps].map((taskId): Entry => ({ op: 'PUT', table: 'task_tags', id: crypto.randomUUID(), data: { task_id: taskId, tag_id: tagId } }));
+    for (const link of links) await phone(OperationName.tagTask, [link]);
+    const untag = (index: number) => phone(OperationName.untagTask, [{ op: 'DELETE', table: 'task_tags', id: links[index]!.id, old: links[index]!.data! }]);
+
+    await untag(0);
+    const [conflict] = await about(tagId);
+    assert.deepEqual((await worded(conflict!)).details, [{ label: 'Put on', after: 'Buy stamps' }]);
+    await untag(1);
+    assert.deepEqual(await about(tagId), []);
+
+    await desktop(OperationName.undoDeletion, undo('tags', tagId));
+    assert.deepEqual([...(await h.sql`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)], []);
+  });
 });
 
 describe('undoing a deletion', () => {
