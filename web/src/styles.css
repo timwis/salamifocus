@@ -517,8 +517,10 @@ nav:focus-within a[aria-current='page'] {
   display: flex;
   flex-direction: column;
 }
+/* Scrolls by itself, so its items never run over the buttons below. */
 .sidebar .tree {
   flex: 1;
+  overflow: auto;
 }
 .sidebar-actions {
   display: flex;

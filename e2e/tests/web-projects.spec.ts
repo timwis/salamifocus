@@ -336,6 +336,32 @@ test('the mouse works too: clicking a perspective or empty space leaves the keys
   await expect(treeItem(page, `Garage odds and ends ${run}`)).toHaveAttribute('aria-selected', 'true');
 });
 
+test('a sidebar with more items than fit scrolls above its buttons, which stay in place', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const { folderId } = await phone.createFolder(`Bookshelf ${run}`, { position: 'a6' });
+  for (let i = 1; i <= 12; i++) await phone.createProject(`Volume ${i} read ${run}`, { folderId, position: `a${i.toString(36)}` });
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await signIn(page);
+  await openProjectsAt(page, folderId, `Bookshelf ${run}`);
+
+  const newProject = page.getByRole('button', { name: 'New project' });
+  const list = async () => (await sidebar(page).boundingBox())!;
+  const bottomOf = (box: { y: number; height: number }) => box.y + box.height;
+  for (const [key, edge] of [
+    ['Home', 'first'],
+    ['End', 'last'],
+  ] as const) {
+    await page.keyboard.press(key);
+    const item = sidebar(page).getByRole('treeitem')[edge]();
+    await expect(item).toBeFocused();
+    // Scrolling goes by whole pixels, which can leave part of one cut off.
+    await expect(item).toBeInViewport({ ratio: 0.9 });
+    await expect(newProject).toBeInViewport({ ratio: 1 });
+    expect(bottomOf((await item.boundingBox())!)).toBeLessThanOrEqual(bottomOf(await list()) + 1);
+    expect(bottomOf(await list())).toBeLessThanOrEqual((await newProject.boundingBox())!.y);
+  }
+});
+
 test('a new task goes after tasks that two devices gave the same position', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
   const shed = `Shed ${run}`;
