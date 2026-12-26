@@ -31,7 +31,7 @@ import {
   type OrganisationNode,
   type TagNode,
 } from '@salamifocus/domain';
-import type { Sql } from '../db.ts';
+import type { Sql, TransactionSql } from '../db.ts';
 import { Mutations, type Performed } from './mutations.ts';
 import { findOperation } from './operations.ts';
 import { raiseRefusal } from './conflicts.ts';
@@ -118,9 +118,10 @@ const references = (values: Record<string, unknown> | null) =>
  * harness drives them directly.
  */
 export function createApplication({ sql, clock = () => new Date() }: ApplicationOptions) {
-  async function execute(request: OperationRequest): Promise<OperationResult> {
+  /** Performs an operation in a transaction of its own, or as part of one given, to stand only if that commits. */
+  async function execute(request: OperationRequest, transaction?: TransactionSql): Promise<OperationResult> {
     const { opId, name, actor } = request;
-    return sql.begin(async (tx) => {
+    const perform = async (tx: TransactionSql): Promise<OperationResult> => {
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${opId}, 0))`;
       const [existing] = await tx<{ outcome: 'applied' | 'rejected'; code: string | null; reason: string | null }[]>`
         UPDATE operations SET deliveries = deliveries + 1 WHERE id = ${opId}
@@ -182,7 +183,8 @@ export function createApplication({ sql, clock = () => new Date() }: Application
       }
       if (rejection) return { opId, outcome: 'rejected', code: rejection.code, reason: rejection.message, duplicate: false };
       return { opId, outcome: 'applied', duplicate: false };
-    }) as Promise<OperationResult>;
+    };
+    return transaction ? perform(transaction) : (sql.begin(perform) as Promise<OperationResult>);
   }
 
   /**

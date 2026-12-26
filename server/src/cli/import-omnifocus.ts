@@ -2,14 +2,13 @@ import { text } from 'node:stream/consumers';
 import { createApplication } from '../application/index.ts';
 import { connect } from '../db.ts';
 import { owner } from '../http/app.ts';
-import { ImportRefused, importOmniFocus } from '../import/index.ts';
+import { ImportRefused, importOmniFocus, replaceWithOmniFocus } from '../import/index.ts';
 import { ExportProblem, readExport } from '../import/omnifocus-export.ts';
 import { planImport } from '../import/plan.ts';
 import { describeReport } from '../import/report.ts';
-import { wipe } from '../import/wipe.ts';
 
 // Imports an OmniFocus export, read from stdin so it can be piped into a container. With --wipe, everything already in
-// salamifocus is deleted first, once the export is known to be readable. See docs/import-omnifocus.md.
+// salamifocus is deleted first, unless the import fails. See docs/import-omnifocus.md.
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL must be set.');
@@ -30,14 +29,17 @@ try {
     // Refused below, like any other file that is not an export.
   }
   const plan = await planImport(readExport(exported));
+  const application = createApplication({ sql });
   if (wipeFirst) {
-    const { tasks, captures } = await wipe(sql);
-    console.log(`Deleted everything there was (tasks: ${tasks}, of which captured in salamifocus: ${captures}).\n`);
+    const { wiped, report } = await replaceWithOmniFocus(sql, application, owner, plan);
+    console.log(`Deleted everything there was (tasks: ${wiped.tasks}, of which captured in salamifocus: ${wiped.captures}).\n`);
+    console.log(describeReport(report));
+  } else {
+    console.log(describeReport(await importOmniFocus(application, owner, plan)));
   }
-  console.log(describeReport(await importOmniFocus(createApplication({ sql }), owner, plan)));
 } catch (error) {
   if (!(error instanceof ExportProblem || error instanceof ImportRefused)) throw error;
-  console.error(`Nothing was imported. ${error.message}`);
+  console.error(`Nothing was ${wipeFirst ? 'deleted or ' : ''}imported. ${error.message}`);
   process.exitCode = 1;
 } finally {
   await sql.end();

@@ -68,7 +68,7 @@ To start again, add `--wipe` to the command:
 pnpm --silent --filter @salamifocus/server import-omnifocus --wipe < ~/omnifocus-export.json
 ```
 
-**This deletes everything in salamifocus first**, on every device: all tasks, projects and tags, whatever has been captured or changed in salamifocus since the last import, all history, and the choices under [Afterwards](#afterwards). Only a [backup](deploy.md#backups) can bring it back, so stop using it once salamifocus holds work that is not in OmniFocus. Devices stay signed in. The audio files of voice captures are left on the server, but nothing refers to them any more. If the export cannot be read, nothing is deleted.
+**This deletes everything in salamifocus first**, on every device: all tasks, projects and tags, whatever has been captured or changed in salamifocus since the last import, all history, and the choices under [Afterwards](#afterwards). Only a [backup](deploy.md#backups) can bring it back, so stop using it once salamifocus holds work that is not in OmniFocus. Devices stay signed in. The audio files of voice captures are left on the server, but nothing refers to them any more. If the import fails for any reason, nothing is deleted.
 
 ## Afterwards
 

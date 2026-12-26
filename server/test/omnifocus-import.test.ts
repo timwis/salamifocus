@@ -434,7 +434,7 @@ describe('wiping', () => {
     };
     assert.deepEqual(await emptyTables(), [], 'Put something in every table above, so that this shows whether wiping empties it.');
 
-    assert.deepEqual(await wipe(h.sql), { tasks: 10, captures: 1 });
+    assert.deepEqual(await h.sql.begin(wipe), { tasks: 10, captures: 1 });
 
     const empty = await emptyTables();
     assert.deepEqual(tables.map(({ name }) => name).filter((name) => !empty.includes(name)).sort(), ['sessions', 'settings']);
@@ -491,6 +491,24 @@ describe('the import-omnifocus command', () => {
     assert.equal(await h.application.task(capture.taskId), null);
     const windows = await taskCalled('Cut the paper windows');
     assert.equal((await h.application.history(windows.id)).length, 1);
+  });
+
+  it('deletes nothing with --wipe when the import then fails', async () => {
+    await run(fixture);
+    const capture = captureRequest('paint??');
+    await h.application.execute(capture);
+    const due = (dueDate: string) => JSON.stringify(exported((_data, named) => (named('Cut the paper windows').dueDate = dueDate)));
+
+    const refused = await run(due('+010000-01-01T00:00:00.000Z'), '--wipe');
+    assert.deepEqual([refused.output, refused.code], ['', 1]);
+    assert.match(refused.errors, /^Nothing was deleted or imported\. /);
+    assert.notEqual(await h.application.task(capture.taskId), null);
+
+    // Postgres has no year 0, so this fails as the tasks are being created.
+    const failed = await run(due('0000-01-01T00:00:00.000Z'), '--wipe');
+    assert.deepEqual([failed.output, failed.code], ['', 1]);
+    assert.notEqual(await h.application.task(capture.taskId), null);
+    assert.equal((await h.application.history((await taskCalled('Cut the paper windows')).id)).length, 1);
   });
 
   it('refuses an option it does not know, changing nothing', async () => {
