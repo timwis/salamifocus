@@ -161,6 +161,29 @@ describe('importing from OmniFocus', () => {
     assert.equal((await taskCalled('Find a pencil')).parentId, idea.id);
   });
 
+  it('leaves out dropped tags, unless unfinished work or a tag still in use needs them', async () => {
+    const { imported, dropped, losses } = await load(
+      exported((data, named) => {
+        const tag = (id: string, childIds: string[] = [], status = 'Dropped') => data.tags.push({ id, name: id, parentTagId: null, childIds, status });
+        tag('Old');
+        tag('Old group', ['Older']);
+        tag('Older');
+        tag('Group', ['Current']);
+        tag('Current', [], 'Active');
+        data.rootTagIds.push('Old', 'Old group', 'Group');
+        named('Tools').status = 'Dropped';
+        // Only on work that is finished with, or on a project, which has no tags here.
+        named('Sketch the lighthouse').tagIds = ['Old'];
+        named('Winter sculpture').tagIds = ['Older'];
+      }),
+    );
+
+    assert.deepEqual(tagTree(await h.application.tags()), [{ Context: ['Home studio'] }, 'Tools', { Group: ['Current'] }]);
+    assert.deepEqual([imported.tags, dropped.tags], [5, 3]);
+    assert.deepEqual(losses.filter((loss) => loss.kind === 'tagDropped').map((loss) => loss.path), [['Tools'], ['Group']]);
+    assert.equal(losses.find((loss) => loss.kind === 'projectTags')?.detail, 'Old group : Older');
+  });
+
   it('gives a project its own dates, which its tasks inherit', async () => {
     await load(
       exported((_data, named) => {
@@ -189,8 +212,8 @@ describe('importing from OmniFocus', () => {
     const { imported, completed, dropped } = await load(data);
 
     assert.deepEqual(imported, { folders: 2, projects: 3, singleActionLists: 1, tags: 3, tasks: 9, inboxTasks: 1 });
-    assert.deepEqual(completed, { folders: 0, projects: 1, singleActionLists: 0, tasks: 2 });
-    assert.deepEqual(dropped, { folders: 1, projects: 2, singleActionLists: 0, tasks: 2 });
+    assert.deepEqual(completed, { folders: 0, projects: 1, singleActionLists: 0, tasks: 2, tags: 0 });
+    assert.deepEqual(dropped, { folders: 1, projects: 2, singleActionLists: 0, tasks: 2, tags: 0 });
     const everything = (await outline('Fictional workshop', Visibility.everything)) as Record<string, string[]>;
     assert.equal(Object.values(everything).flat().length, 8);
     assert.equal(Object.keys(everything).length, 4);
@@ -366,7 +389,7 @@ describe('what an import from OmniFocus reports as lost or changed', () => {
 
     assert.deepEqual(
       report.losses.filter((loss) => loss.kind === 'noName').map((loss) => loss.path),
-      [['Untitled'], ['Fictional workshop', 'Untitled'], ['Fictional workshop', 'Untitled'], ['Inbox', 'Untitled']],
+      [['Fictional workshop', 'Untitled'], ['Fictional workshop', 'Untitled'], ['Inbox', 'Untitled'], ['Untitled']],
     );
     assert.ok((await h.application.inbox()).some((t) => t.title === 'Untitled'));
   });

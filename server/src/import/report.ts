@@ -6,7 +6,7 @@ const headings = {
   repeat: 'Repeats in OmniFocus; imported once, without repeating',
   sequential: 'Sequential in OmniFocus; here the tasks in it can be done in any order',
   tagOnHold: 'Tag on hold in OmniFocus, which kept its tasks unavailable; here they can be available',
-  tagDropped: 'Tag dropped in OmniFocus; an ordinary tag here',
+  tagDropped: 'Tag dropped in OmniFocus but still in use; an ordinary tag here',
   attachments: 'Has attachments, which were not imported',
   links: 'Has links to files, which were not imported',
   projectNote: 'Project with a note, which projects cannot have here',
@@ -38,13 +38,14 @@ export interface Counts {
   projects: number;
   singleActionLists: number;
   tasks: number;
+  tags: number;
 }
 
 /** What became of everything in an OmniFocus export. */
 export interface ImportReport {
   source: { document: string; exportedAt: string; timeZone: string };
   /** `inboxTasks` are those of its tasks that came from the OmniFocus Inbox. */
-  imported: Counts & { tags: number; inboxTasks: number };
+  imported: Counts & { inboxTasks: number };
   /** Left out, as only remaining work is imported. */
   completed: Counts;
   dropped: Counts;
@@ -55,12 +56,13 @@ export interface ImportReport {
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
-function countLines({ folders, projects, singleActionLists, tasks }: Counts): string[] {
+function countLines({ folders, projects, singleActionLists, tasks, tags }: Counts): string[] {
   return [
     ...(folders ? [plural(folders, 'folder')] : []),
     ...(projects ? [plural(projects, 'project')] : []),
     ...(singleActionLists ? [plural(singleActionLists, 'single-action list')] : []),
     ...(tasks ? [plural(tasks, 'task')] : []),
+    ...(tags ? [plural(tags, 'tag')] : []),
   ];
 }
 
@@ -72,7 +74,7 @@ function lossLine({ path, detail }: Loss): string {
 
 /** The report as text to read in a terminal. */
 export function describeReport({ source, imported, completed, dropped, losses, limitations }: ImportReport): string {
-  const importedLines = [...countLines(imported), ...(imported.tags ? [plural(imported.tags, 'tag')] : [])];
+  const importedLines = countLines(imported);
   if (imported.inboxTasks) importedLines.push(`${imported.inboxTasks} of the tasks from the OmniFocus Inbox`);
   const section = (title: string, lines: string[]) => (lines.length ? [`${title}\n${lines.map((line) => `  ${line}`).join('\n')}`] : []);
   return [

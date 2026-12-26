@@ -42,8 +42,8 @@ export async function planImport(exported: OmniFocusExport): Promise<ImportPlan>
   const report: ImportReport = {
     source: { document: exported.source.document, exportedAt: exported.exportedAt, timeZone: exported.source.timeZone },
     imported: { folders: 0, projects: 0, singleActionLists: 0, tags: 0, tasks: 0, inboxTasks: 0 },
-    completed: { folders: 0, projects: 0, singleActionLists: 0, tasks: 0 },
-    dropped: { folders: 0, projects: 0, singleActionLists: 0, tasks: 0 },
+    completed: { folders: 0, projects: 0, singleActionLists: 0, tasks: 0, tags: 0 },
+    dropped: { folders: 0, projects: 0, singleActionLists: 0, tasks: 0, tags: 0 },
     losses: [],
     limitations: [
       ...exported.limitations,
@@ -76,17 +76,39 @@ export async function planImport(exported: OmniFocusExport): Promise<ImportPlan>
   };
 
   const tagPaths = new Map<string, string[]>();
+  /** How many of the imported tasks have each tag. */
+  const tagUses = new Map<string, number>();
+
+  function findTags(ids: string[], above: string[]): void {
+    for (const id of ids) {
+      const tag = reach(tags.get(id)!);
+      tagPaths.set(id, [...above, tag.name.trim() || untitled]);
+      findTags(tag.childIds, tagPaths.get(id)!);
+    }
+  }
+
+  /** Whether a tag is worth having: not dropped, or on an imported task, or above a tag that is either. */
+  const isTagNeeded = (id: string): boolean => {
+    const tag = tags.get(id)!;
+    return tag.status !== 'Dropped' || tagUses.has(id) || tag.childIds.some(isTagNeeded);
+  };
 
   async function addTags(ids: string[], parentId: string | null, above: string[]): Promise<void> {
     const place = places();
     for (const id of ids) {
-      const tag = reach(tags.get(id)!);
+      const tag = tags.get(id)!;
+      if (!isTagNeeded(id)) {
+        report.dropped.tags++;
+        await addTags(tag.childIds, null, above);
+        continue;
+      }
       const tagId = await idFor('tag', id);
       const name = nameOf(tag.name, above);
+      const path = [...above, name];
       records.tags.push({ tagId, name, parentId, position: place() });
       report.imported.tags++;
-      tagPaths.set(id, [...above, name]);
-      await addTags(tag.childIds, tagId, [...above, name]);
+      if (tag.status !== 'Active') lose(tag.status === 'OnHold' ? 'tagOnHold' : 'tagDropped', path, counted(tagUses.get(id) ?? 0, 'task'));
+      await addTags(tag.childIds, tagId, path);
     }
   }
 
@@ -127,6 +149,7 @@ export async function planImport(exported: OmniFocusExport): Promise<ImportPlan>
         flagged: task.flagged,
         tags: await Promise.all([...new Set(task.tagIds)].map(async (tagId) => ({ taskTagId: await idFor('task_tag', `${id}:${tagId}`), tagId: await idFor('tag', tagId) }))),
       });
+      for (const tagId of new Set(task.tagIds)) tagUses.set(tagId, (tagUses.get(tagId) ?? 0) + 1);
       report.imported.tasks++;
       if (projectId === null) report.imported.inboxTasks++;
       else if (task.tagIds.length === 0) lose('untagged', path);
@@ -196,21 +219,15 @@ export async function planImport(exported: OmniFocusExport): Promise<ImportPlan>
     }
   }
 
-  await addTags(exported.rootTagIds, null, []);
+  findTags(exported.rootTagIds, []);
   checkReached(exported.tags);
   const place = places();
   for (const id of exported.rootFolderIds) await addFolder(id, null, [], place, false);
   // The export does not say where projects outside any folder come among the folders.
   for (const project of exported.projects) if (project.parentFolderId === null) await addProject(project, null, [], place, false);
   await addTasks(exported.inboxIds, { projectId: null, parentId: null, above: ['Inbox'], leftOutWith: null });
-
   checkReached([...exported.folders, ...exported.projects, ...exported.tasks]);
-
-  for (const tag of exported.tags) {
-    if (tag.status === 'Active') continue;
-    const tagId = await idFor('tag', tag.id);
-    const uses = records.tasks.filter((task) => task.tags.some((link) => link.tagId === tagId)).length;
-    lose(tag.status === 'OnHold' ? 'tagOnHold' : 'tagDropped', tagPaths.get(tag.id)!, counted(uses, 'task'));
-  }
+  // Last, as which dropped tags are still needed depends on the tasks imported.
+  await addTags(exported.rootTagIds, null, []);
   return { records, report };
 }
