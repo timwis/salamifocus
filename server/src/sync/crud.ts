@@ -197,6 +197,10 @@ const translators: Record<string, (entries: CrudEntry[], beneath: string[] | und
     throw new Malformed('Only the server transcribes recordings.');
   },
 
+  [OperationName.importOmniFocus]() {
+    throw new Malformed('Only the import command imports from OmniFocus.');
+  },
+
   [OperationName.renameTask](entries) {
     if (entries.length !== 1) throw new Malformed('A rename changes exactly one task.');
     const task = single(entries, 'PATCH', 'tasks');

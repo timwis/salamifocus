@@ -7,7 +7,7 @@ A personal GTD application: a native Android client for capture and for lists of
 | Path | What it is |
 |---|---|
 | `domain/` | Task rules shared by the server and the web client (TypeScript) |
-| `server/` | Node.js app server: sign-in, sync credentials, the write path that applies client operations, the application's operations and queries, the store of voice capture recordings, and their transcription |
+| `server/` | Node.js app server: sign-in, sync credentials, the write path that applies client operations, the application's operations and queries, the store of voice capture recordings and their transcription, and the import from OmniFocus |
 | `web/` | Desktop web client (React, Vite, PowerSync web SDK) |
 | `android/` | Android client (Kotlin, Jetpack Compose, PowerSync Kotlin SDK) |
 | `e2e/` | End-to-end tests that drive the real web client in Chromium against the real stack |
@@ -42,6 +42,10 @@ To use a different password, put the output of `pnpm --filter @salamifocus/serve
 CI publishes the app server image (which includes the built web client) and a PowerSync image to GHCR from `main`. [docs/deploy.md](docs/deploy.md) covers deploying, updating, backups and restoring.
 
 To try the production web client locally, build it with `pnpm --filter @salamifocus/web build` and run `WEB_ROOT=../web/dist pnpm dev:server` (the path is relative to `server/`). It is then served at http://127.0.0.1:3100.
+
+## Importing from OmniFocus
+
+[docs/import-omnifocus.md](docs/import-omnifocus.md) covers exporting from OmniFocus and importing the unfinished work.
 
 ## Tests
 

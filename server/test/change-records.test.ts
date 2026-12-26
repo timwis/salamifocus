@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 import { OperationName } from '@salamifocus/domain';
 import { tables, type Entity } from '../src/application/mutations.ts';
+import { readExport } from '../src/import/omnifocus-export.ts';
+import { planImport } from '../src/import/plan.ts';
 import { createHarness, request, type Harness } from './harness.ts';
 
 // Guards history: performs every operation once and compares every row in the database before and after. It fails if
@@ -173,6 +176,10 @@ const examples: Record<OperationName, () => Args | Promise<Args>> = {
     const taskId = await task();
     await given(OperationName.deleteTask, { taskId });
     return { entity: 'task', id: taskId };
+  },
+  [OperationName.importOmniFocus]: async () => {
+    const exported = await readFile(new URL('../../investigation/omnifocus/fixtures/representative.json', import.meta.url), 'utf8');
+    return { ...(await planImport(readExport(JSON.parse(exported)))).records };
   },
 };
 

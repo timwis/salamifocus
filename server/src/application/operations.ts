@@ -1,6 +1,7 @@
 import { captureProblem, normaliseNote, normaliseTitle, OperationName, positionProblem, titleFromCapture, titleFromTranscript, titleProblem } from '@salamifocus/domain';
 import * as args from './arguments.ts';
 import { resolveConflict } from './conflicts.ts';
+import { importOmniFocus } from './import.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
@@ -579,7 +580,7 @@ export const moveTask: OperationDefinition<MoveTaskArgs> = {
   },
 };
 
-const definitions = [captureText, captureVoice, receiveRecording, transcribeRecording, failTranscription, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag, resolveConflict, undoDeletion] as OperationDefinition<unknown>[];
+const definitions = [captureText, captureVoice, receiveRecording, transcribeRecording, failTranscription, renameTask, createTask, editTaskNote, completeTask, dropTask, skipTask, deleteTask, reopenTask, deferTask, setTaskDue, flagTask, unflagTask, setTaskRepeat, reorderTask, moveTask, nestTask, ...organisationOperations, ...tagOperations, designateFolder, designatePeopleTag, resolveConflict, undoDeletion, importOmniFocus] as OperationDefinition<unknown>[];
 
 export function findOperation(name: string): OperationDefinition<unknown> | undefined {
   return definitions.find((definition) => definition.name === name);

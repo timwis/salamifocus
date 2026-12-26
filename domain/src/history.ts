@@ -87,6 +87,7 @@ const summaries: Record<OperationName, string> = {
   [OperationName.designatePeopleTag]: 'People tag chosen',
   [OperationName.resolveConflict]: 'Conflict dealt with',
   [OperationName.undoDeletion]: 'Deletion undone',
+  [OperationName.importOmniFocus]: 'Imported',
 };
 
 /** What an operation does, in the past tense and without what it was done to. */
@@ -117,7 +118,7 @@ const ending: Record<string, string> = {
   [OperationName.deleteTag]: 'deleted',
 };
 
-const clients: Record<string, string> = { web: 'You, on the desktop', android: 'You, on the phone', transcription: 'Automatic transcription' };
+const clients: Record<string, string> = { web: 'You, on the desktop', android: 'You, on the phone', transcription: 'Automatic transcription', omnifocus: 'From OmniFocus' };
 
 /** Who performed an operation, and through what. */
 export function describeActor({ source }: Pick<HistoryEntry, 'source'>): string {

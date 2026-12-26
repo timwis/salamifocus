@@ -48,6 +48,7 @@ export const OperationName = {
   designatePeopleTag: 'designate_people_tag',
   resolveConflict: 'resolve_conflict',
   undoDeletion: 'undo_deletion',
+  importOmniFocus: 'import_omnifocus',
 } as const;
 
 export type OperationName = (typeof OperationName)[keyof typeof OperationName];

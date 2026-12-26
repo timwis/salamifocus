@@ -41,6 +41,7 @@ export async function createHarness() {
 
   return {
     sql: sql as Sql,
+    databaseUrl: url.toString(),
     clock,
     application,
     async close() {
