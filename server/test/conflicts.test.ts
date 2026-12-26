@@ -486,6 +486,43 @@ describe('finishing or deleting something that has been added to elsewhere', () 
     }
   });
 
+  it('ends a repeating task with what it is in when the occurrence the device knew of had just been completed', async () => {
+    for (const [name, column] of [
+      [OperationName.completeProject, 'completed_at'],
+      [OperationName.dropProject, 'dropped_at'],
+      [OperationName.deleteProject, 'deleted_at'],
+    ] as const) {
+      const projectId = await project('Spring clean');
+      const plants = await task('Water the plants', { projectId });
+      const water = await task('Fill the can', { projectId, parentId: plants });
+      await perform(OperationName.setTaskRepeat, { taskId: plants, mode: 'after_completion', timeZone: 'Europe/London' });
+      await phone(OperationName.completeTask, alongside('tasks', plants, 'completed_at', [water]));
+      const next = (await h.sql`SELECT id FROM tasks WHERE project_id = ${projectId} AND completed_at IS NULL`).map((t) => t.id as string);
+      assert.equal(next.length, 2);
+
+      const beneath = [plants, water];
+      await desktop(name, alongside('projects', projectId, column, name === OperationName.dropProject ? [] : beneath), { beneath });
+
+      const left = await h.sql`SELECT project_id FROM tasks WHERE id IN ${h.sql(next)}`;
+      assert.deepEqual(left.map((t) => t.project_id), [projectId, projectId]);
+      assert.deepEqual(await about(...next), []);
+    }
+  });
+
+  it('keeps the next occurrence of a repeating task when it has been changed since', async () => {
+    const projectId = await project('Spring clean');
+    const plants = await task('Water the plants', { projectId });
+    await perform(OperationName.setTaskRepeat, { taskId: plants, mode: 'after_completion', timeZone: 'Europe/London' });
+    await phone(OperationName.completeTask, alongside('tasks', plants, 'completed_at'));
+    const [next] = await h.sql`SELECT id FROM tasks WHERE project_id = ${projectId} AND completed_at IS NULL`;
+    await phone(OperationName.renameTask, patch('tasks', next!.id, { title: 'Water the plants and the lawn' }, { title: 'Water the plants' }));
+
+    await desktop(OperationName.completeProject, alongside('projects', projectId, 'completed_at', [plants]));
+
+    assert.equal(await isOpen(next!.id), true);
+    assert.deepEqual((await about(next!.id)).map((c) => c.kind), ['relocated']);
+  });
+
   it('leaves alone what had been moved out first, and lists that', async () => {
     const [projectId, garden] = [await project(), await project('Garden')];
     const [sand, shed] = [await task('Sand', { projectId }), await task('Paint the shed', { projectId, position: 'a1' })];

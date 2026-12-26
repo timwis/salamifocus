@@ -1,5 +1,7 @@
-import { comparePositions, ConflictKind, positionBetween, type ConflictEdit } from '@salamifocus/domain';
+import { comparePositions, ConflictKind, type ConflictEdit } from '@salamifocus/domain';
 import type { Entity, Mutations, Row } from './mutations.ts';
+import { positionAfter } from './positions.ts';
+import { untouchedSuccessor } from './recurrence.ts';
 
 // Keeping work findable when what it was put in has been completed, dropped or deleted on another device.
 
@@ -75,13 +77,6 @@ export async function positionIn(mutations: Mutations, { projectId, parentId }: 
   return positionAfter(siblings, (after?.position as string | null | undefined) ?? null);
 }
 
-/** A position between that of one sibling and the next, or after them all. */
-export function positionAfter(siblings: readonly Row[], position: string | null): string {
-  const positions = siblings.flatMap((t) => (t.position === null ? [] : [t.position as string])).sort();
-  if (position === null) return positionBetween(positions.at(-1) ?? null, null);
-  return positionBetween(position, positions.find((p) => p > position) ?? null);
-}
-
 /** Takes a task's children, to any depth, to the project it has moved to, keeping their places beneath it. */
 export async function moveChildren(mutations: Mutations, taskId: string, from: string | null, to: string | null): Promise<void> {
   if (from === to) return;
@@ -130,7 +125,8 @@ export async function raiseLanded(mutations: Mutations, taskId: string, meant: P
  * Called before a device's operation finishes or deletes something along with the tasks in it. `known` is which of
  * those tasks it took along on the device. Others still to do were added elsewhere, so nobody has agreed to finish or
  * delete them: they move out to the nearest open place. And any that have left since stay as they are. The user is
- * told of both. Without `known`, everything there goes.
+ * told of both. Without `known`, everything there goes. The next occurrence of a known task that has been completed
+ * elsewhere goes too, since its repeat was to end, unless something has been done to it.
  */
 export async function keepUnseen(mutations: Mutations, closing: Closing, known: readonly string[] | undefined): Promise<void> {
   if (!known) return;
@@ -139,13 +135,18 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
   const tasks = (await mutations.list('task', { column: 'project_id', value: projectId })).sort((a, b) =>
     comparePositions({ id: a.id as string, position: a.position as string | null }, { id: b.id as string, position: b.position as string | null }),
   );
+  const expected = new Set(known);
+  for (const t of tasks) {
+    if (!known.includes(t.id as string) || (t.completed_at === null && t.dropped_at === null)) continue;
+    for (const next of await untouchedSuccessor(mutations, t)) expected.add(next.id as string);
+  }
   const added: Row[] = [];
   const going = new Set([entity === 'project' ? null : (row.id as string)]);
   for (const id of going) {
     for (const t of tasks) {
       // Nothing beneath a dropped or deleted task is still to do.
       if (t.parent_id !== id || t.deleted_at !== null || t.dropped_at !== null) continue;
-      if (t.completed_at === null && !known.includes(t.id as string)) added.push(t);
+      if (t.completed_at === null && !expected.has(t.id as string)) added.push(t);
       else going.add(t.id as string);
     }
   }

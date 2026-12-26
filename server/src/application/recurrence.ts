@@ -11,9 +11,9 @@ import {
   type RepeatMode,
 } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import { positionAfter } from './containers.ts';
 import type { Mutations, Row } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
+import { positionAfter } from './positions.ts';
 import { Rejection } from './rejection.ts';
 
 export interface SetTaskRepeatArgs {
