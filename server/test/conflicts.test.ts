@@ -702,6 +702,27 @@ describe('an edit on one device and a deletion on another', () => {
     assert.deepEqual((await about(shed)).map((c) => c.kind), ['refused']);
   });
 
+  it('leaves one of a repeating task that was reopened while it was deleted, once that is undone', async () => {
+    for (const whole of [false, true]) {
+      const projectId = await project();
+      const taskId = await task('Pay the rent', { projectId });
+      const check = await task('Check the amount', { projectId, parentId: taskId });
+      await perform(OperationName.setTaskRepeat, { taskId, mode: 'after_completion', timeZone: 'Europe/London' });
+      await perform(OperationName.completeTask, { taskId });
+      const next = (await h.sql`SELECT id FROM tasks WHERE project_id = ${projectId} AND completed_at IS NULL`).map((t) => t.id as string);
+      if (whole) await desktop(OperationName.deleteProject, alongside('projects', projectId, 'deleted_at', [taskId, check, ...next]));
+      else await desktop(OperationName.deleteTask, alongside('tasks', taskId, 'deleted_at', [check]));
+
+      await phone(OperationName.reopenTask, patch('tasks', taskId, { completed_at: null }, { completed_at: '2026-11-13T07:00:00.000Z' }));
+      // Until then the repeat carries on.
+      if (!whole) assert.deepEqual(await outline(projectId), ['Pay the rent', '  Check the amount']);
+      await desktop(OperationName.undoDeletion, whole ? undo('projects', projectId) : undo('tasks', taskId));
+
+      assert.deepEqual(await outline(projectId), ['Pay the rent', '  Check the amount']);
+      assert.equal(await isOpen(taskId), true);
+    }
+  });
+
   it('does the same for projects, folders and tags', async () => {
     const [projectId, folderId, tagId] = [await project(), crypto.randomUUID(), crypto.randomUUID()];
     await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });

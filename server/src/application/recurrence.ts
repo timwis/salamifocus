@@ -130,11 +130,10 @@ export async function createSuccessor(mutations: Mutations, task: Row, completed
 /**
  * When a repeating task is reopened, the next occurrence that completing or skipping it created and the copies beneath
  * it, deepest first, as long as nothing has been done to them since, so they can be taken away; otherwise none, and
- * both are kept. The caller has read the task, still completed or dropped.
+ * both are kept. The caller has read the task, which is still completed or dropped unless it was reopened while deleted.
  */
 export async function untouchedSuccessor(mutations: Mutations, task: Row): Promise<Row[]> {
-  const finishedAt = (task.completed_at ?? task.dropped_at) as string | null;
-  if (task.repeat_mode === null || task.repeat_time_zone === null || finishedAt === null) return [];
+  if (task.repeat_mode === null || task.repeat_time_zone === null) return [];
   await mutations.lock('task-hierarchy');
   const successor = await mutations.read('task', await successorId(task.id as string));
   // A deleted next occurrence is gone already, so there is nothing to take away or to ask about.
@@ -149,6 +148,8 @@ export async function untouchedSuccessor(mutations: Mutations, task: Row): Promi
       flagged: t.flagged as boolean,
     })),
   );
+  // An occurrence is given the time the one before it was finished as the time it was created.
+  const finishedAt = (task.completed_at ?? task.dropped_at ?? successor.created_at) as string;
   if (!successorUntouched(await successorPlan(mutations, task, finishedAt), current)) return [];
   // The deepest first, as a task's children refer to it.
   return tree.reverse();
