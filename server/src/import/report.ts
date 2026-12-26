@@ -53,7 +53,7 @@ export interface ImportReport {
   limitations: string[];
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 function countLines({ folders, projects, singleActionLists, tasks }: Counts): string[] {
   return [

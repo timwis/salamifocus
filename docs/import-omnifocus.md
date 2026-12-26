@@ -4,7 +4,9 @@ How to move the work still to be done out of OmniFocus. [ADR 0002](adr/0002-omni
 
 ## 1. Export
 
-On a Mac with OmniFocus open, from this repository's root:
+**Check the Mac's time zone first.** In OmniFocus, a task due at 17:00 is due at 17:00 wherever the computer is. Here a date is a fixed moment ([ADR 0005](adr/0005-dates-are-instants.md)), worked out in the time zone the Mac is in when it exports. When travelling, set the Mac to the home time zone before exporting, or every date will be hours out at home. The report says which zone was used.
+
+With OmniFocus open, from this repository's root:
 
 ```sh
 osascript > ~/omnifocus-export.json <<EOF
@@ -54,13 +56,19 @@ Whatever salamifocus cannot keep as it was is listed in the report against each 
 
 The report ends with what is never kept for any item, such as rich text in notes.
 
-Defer and due dates become fixed moments ([ADR 0005](adr/0005-dates-are-instants.md)), read in the time zone of the computer that made the export.
-
 In each item's history, the import is its first entry.
 
 ## Importing again
 
 Every item's id is worked out from its id in OmniFocus, so importing the same database into an empty system always gives the same result. While anything from an earlier import is still there, even deleted, another import of the same database is refused.
+
+To start again, add `--wipe` to the command:
+
+```sh
+pnpm --silent --filter @salamifocus/server import-omnifocus --wipe < ~/omnifocus-export.json
+```
+
+**This deletes everything in salamifocus first**, on every device: all tasks, projects and tags, whatever has been captured or changed in salamifocus since the last import, all history, and the choices under [Afterwards](#afterwards). Only a [backup](deploy.md#backups) can bring it back, so stop using it once salamifocus holds work that is not in OmniFocus. Devices stay signed in. The audio files of voice captures are left on the server, but nothing refers to them any more. If the export cannot be read, nothing is deleted.
 
 ## Afterwards
 

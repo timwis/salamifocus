@@ -5,10 +5,13 @@ import { text } from 'node:stream/consumers';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { describeActor, OperationName, summariseEntry, Visibility, type OrganisationNode, type TagNode } from '@salamifocus/domain';
 import { ImportRefused, importOmniFocus } from '../src/import/index.ts';
-import { ExportProblem } from '../src/import/omnifocus-export.ts';
+import { ExportProblem, readExport } from '../src/import/omnifocus-export.ts';
+import { planImport } from '../src/import/plan.ts';
 import type { LossKind } from '../src/import/report.ts';
+import { wipe } from '../src/import/wipe.ts';
 import { operationsFromCrud } from '../src/sync/crud.ts';
-import { createHarness, owner, type Harness } from './harness.ts';
+import { createSession } from '../src/auth/sessions.ts';
+import { captureRequest, createHarness, owner, request, type Harness } from './harness.ts';
 
 // Imports the fictional OmniFocus database that investigation/omnifocus exported, or changed copies of that export.
 
@@ -38,7 +41,7 @@ function exported(change: (data: Exported, named: (name: string) => Exported) =>
   return data;
 }
 
-const load = (data: unknown = exported()) => importOmniFocus(h.application, owner, data);
+const load = async (data: unknown = exported()) => importOmniFocus(h.application, owner, await planImport(readExport(data)));
 
 const sidebar = (nodes: OrganisationNode[]): unknown[] =>
   nodes.map((n) => (n.type === 'folder' ? { [n.name]: sidebar(n.children) } : [n.name, n.kind, n.status]));
@@ -383,9 +386,42 @@ describe('what an import from OmniFocus reports as lost or changed', () => {
   });
 });
 
+describe('wiping', () => {
+  it('deletes everything but who is signed in, leaving the system as it was when new', async () => {
+    const perform = async (name: OperationName, args: Record<string, unknown>) => assert.equal((await h.application.execute(request(name, args))).outcome, 'applied', name);
+    const [folderId, tagId, captureId] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await load();
+    await perform(OperationName.createFolder, { folderId, name: 'Personal', position: 'a0' });
+    await perform(OperationName.designateFolder, { scope: 'personal', folderId });
+    await perform(OperationName.designateFolder, { scope: 'work', folderId });
+    await perform(OperationName.createTag, { tagId, name: 'People', position: 'a0' });
+    await perform(OperationName.designatePeopleTag, { tagId });
+    await perform(OperationName.captureVoice, { taskId: crypto.randomUUID(), captureId, title: 'Voice capture', recordingType: 'audio/aac' });
+    await perform(OperationName.receiveRecording, { captureId, size: 1000, sha256: 'a'.repeat(64) });
+    await perform(OperationName.transcribeRecording, { captureId, text: 'Buy paint' });
+    await createSession(h.sql, 'web', h.clock.now());
+    const { id: taskId, title } = await taskCalled('Prime the panel');
+    await perform(OperationName.renameTask, { taskId, title: 'Prime both sides' });
+    await h.application.execute({ ...request(OperationName.renameTask, { taskId, title: 'Prime it twice' }), seen: { [taskId]: { title } } });
+    const tables = await h.sql<{ name: string }[]>`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name != 'schema_migrations'`;
+    const emptyTables = async () => {
+      const empty = [];
+      for (const { name } of tables) if ((await h.sql`SELECT 1 FROM ${h.sql(name)} LIMIT 1`).length === 0) empty.push(name);
+      return empty;
+    };
+    assert.deepEqual(await emptyTables(), [], 'Put something in every table above, so that this shows whether wiping empties it.');
+
+    assert.deepEqual(await wipe(h.sql), { tasks: 10, captures: 1 });
+
+    const empty = await emptyTables();
+    assert.deepEqual(tables.map(({ name }) => name).filter((name) => !empty.includes(name)).sort(), ['sessions', 'settings']);
+    assert.deepEqual(await h.application.settings(), { folders: { personal: null, work: null }, peopleTagId: null });
+  });
+});
+
 describe('the import-omnifocus command', () => {
-  async function run(input: string) {
-    const command = spawn(process.execPath, [new URL('../src/cli/import-omnifocus.ts', import.meta.url).pathname], { env: { ...process.env, DATABASE_URL: h.databaseUrl } });
+  async function run(input: string, ...options: string[]) {
+    const command = spawn(process.execPath, [new URL('../src/cli/import-omnifocus.ts', import.meta.url).pathname, ...options], { env: { ...process.env, DATABASE_URL: h.databaseUrl } });
     command.stdin.end(input);
     const [output, errors, code] = await Promise.all([text(command.stdout), text(command.stderr), new Promise((resolve) => command.once('close', resolve))]);
     return { output, errors, code };
@@ -415,5 +451,28 @@ describe('the import-omnifocus command', () => {
     const again = await run(fixture);
     assert.equal(again.code, 1);
     assert.match(again.errors, /^Nothing was imported\. This OmniFocus database has already been imported/);
+  });
+
+  it('starts again from nothing with --wipe, but not for a file it cannot import', async () => {
+    await run(fixture);
+    const capture = captureRequest('paint??');
+    await h.application.execute(capture);
+
+    const unreadable = await run('{', '--wipe');
+    assert.equal(unreadable.code, 1);
+    assert.notEqual(await h.application.task(capture.taskId), null);
+
+    const { output, errors, code } = await run(fixture, '--wipe');
+    assert.deepEqual([errors, code], ['', 0]);
+    assert.match(output, /^Deleted everything there was \(tasks: 10, of which captured in salamifocus: 1\)\.\n\nImported from/);
+    assert.equal(await h.application.task(capture.taskId), null);
+    const windows = await taskCalled('Cut the paper windows');
+    assert.equal((await h.application.history(windows.id)).length, 1);
+  });
+
+  it('refuses an option it does not know, changing nothing', async () => {
+    const { errors, code } = await run(fixture, '--wype');
+    assert.deepEqual([errors, code], ['Usage: import-omnifocus [--wipe] < export.json\n', 1]);
+    assert.deepEqual(await h.application.organisation(), []);
   });
 });

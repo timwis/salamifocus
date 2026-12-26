@@ -31,8 +31,13 @@ interface Destination {
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
+export interface ImportPlan {
+  records: ImportOmniFocusArgs;
+  report: ImportReport;
+}
+
 /** Works out the records an export becomes, and a report of what became of everything in it. */
-export async function planImport(exported: OmniFocusExport): Promise<{ records: ImportOmniFocusArgs; report: ImportReport }> {
+export async function planImport(exported: OmniFocusExport): Promise<ImportPlan> {
   const records: ImportOmniFocusArgs = { folders: [], projects: [], tags: [], tasks: [] };
   const report: ImportReport = {
     source: { document: exported.source.document, exportedAt: exported.exportedAt, timeZone: exported.source.timeZone },
