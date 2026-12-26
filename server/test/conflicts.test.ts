@@ -469,6 +469,23 @@ describe('finishing or deleting something that has been added to elsewhere', () 
     }
   });
 
+  it('says nothing of what goes along beneath something dropped before', async () => {
+    for (const [name, column] of [
+      [OperationName.deleteProject, 'deleted_at'],
+      [OperationName.completeProject, 'completed_at'],
+    ] as const) {
+      const projectId = await project();
+      const walls = await task('Do the walls', { projectId });
+      const paint = await task('Paint', { projectId, parentId: walls });
+      const buy = await task('Buy paint', { projectId, parentId: paint });
+      await desktop(OperationName.dropTask, alongside('tasks', walls, 'dropped_at'), { beneath: [paint, buy] });
+
+      await phone(name, alongside('projects', projectId, column, [walls, paint, buy]));
+
+      assert.deepEqual(await about(walls, paint, buy), []);
+    }
+  });
+
   it('leaves alone what had been moved out first, and lists that', async () => {
     const [projectId, garden] = [await project(), await project('Garden')];
     const [sand, shed] = [await task('Sand', { projectId }), await task('Paint the shed', { projectId, position: 'a1' })];

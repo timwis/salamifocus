@@ -134,7 +134,7 @@ export async function raiseLanded(mutations: Mutations, taskId: string, meant: P
  */
 export async function keepUnseen(mutations: Mutations, closing: Closing, known: readonly string[] | undefined): Promise<void> {
   if (!known) return;
-  const { entity, row, end } = closing;
+  const { entity, row } = closing;
   const projectId = (entity === 'project' ? row.id : row.project_id) as string | null;
   const tasks = (await mutations.list('task', { column: 'project_id', value: projectId })).sort((a, b) =>
     comparePositions({ id: a.id as string, position: a.position as string | null }, { id: b.id as string, position: b.position as string | null }),
@@ -162,17 +162,33 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
     await raiseRelocated(mutations, { entity: 'task', id }, { before: asRow(from, task.position as string | null), after, closed: landing.closed!, edit, other: mutations.performed.edit });
   }
 
+  await raiseMovedOut(mutations, closing, known);
+}
+
+/** Tells the user which tasks a device finished or deleted along with something had been moved out of it by then, so stay as they are. */
+async function raiseMovedOut(mutations: Mutations, closing: Closing, known: readonly string[]): Promise<void> {
+  const { row, end, at } = closing;
   for (const id of known) {
-    if (going.has(id)) continue;
     const task = await mutations.read('task', id);
-    if (!task || endOf(task)) continue;
+    if (!task || endOf(task) || (await isInside(mutations, task, closing))) continue;
     await mutations.raise(ConflictKind.refused, 'task', id, {
       edit: mutations.performed.edit,
       other: await mutations.lastEdit('task', id, ['project_id', 'parent_id']),
-      changes: [{ entity: 'task', entityId: id, kind: 'update', before: { [end]: null }, after: { [end]: closing.at } }],
+      changes: [{ entity: 'task', entityId: id, kind: 'update', before: { [end]: null }, after: { [end]: at } }],
       reason: `It had been moved out of “${(row.title ?? row.name) as string}” by then.`,
     });
   }
+}
+
+/** Whether a task is in a project, or somewhere beneath another task. */
+async function isInside(mutations: Mutations, task: Row, { entity, row }: Closing): Promise<boolean> {
+  if (entity === 'project') return task.project_id === row.id;
+  const seen = new Set<string>();
+  for (let id = task.parent_id as string | null; id !== null && !seen.has(id); id = ((await mutations.read('task', id))?.parent_id as string | null | undefined) ?? null) {
+    if (id === row.id) return true;
+    seen.add(id);
+  }
+  return false;
 }
 
 /**
