@@ -93,8 +93,8 @@ export interface DeleteTagArgs {
   deletedAt: string;
   /** The tags beneath it that the user agreed to delete with it, or undefined for whatever is there. Any others were added elsewhere, and are kept. */
   beneath: string[] | undefined;
-  /** The tasks that had it or a tag beneath it on the device, or undefined for whichever do. */
-  taskIds: string[] | undefined;
+  /** Which tasks had it or a tag beneath it on the device, or undefined for whichever do. */
+  links: { taskId: string; tagId: string }[] | undefined;
 }
 
 /**
@@ -106,9 +106,19 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
   name: OperationName.deleteTag,
   parse(input, now) {
     const a = args.record(input);
-    return { tagId: args.uuid(a, 'tagId'), deletedAt: args.timestamp(a, 'deletedAt', now), beneath: args.optionalUuids(a, 'beneath'), taskIds: args.optionalUuids(a, 'taskIds') };
+    const { links } = a;
+    if (links !== undefined && !Array.isArray(links)) throw new Rejection('invalid_arguments', 'links must be a list.');
+    return {
+      tagId: args.uuid(a, 'tagId'),
+      deletedAt: args.timestamp(a, 'deletedAt', now),
+      beneath: args.optionalUuids(a, 'beneath'),
+      links: links?.map((link) => {
+        const l = args.record(link);
+        return { taskId: args.uuid(l, 'taskId'), tagId: args.uuid(l, 'tagId') };
+      }),
+    };
   },
-  async apply(mutations, { tagId, deletedAt, beneath, taskIds }) {
+  async apply(mutations, { tagId, deletedAt, beneath, links: known }) {
     await mutations.lock('tag-hierarchy');
     const tag = await mutations.read('tag', tagId);
     if (!tag) throw new Rejection('not_found', 'That tag no longer exists.');
@@ -139,7 +149,7 @@ export const deleteTag: OperationDefinition<DeleteTagArgs> = {
       for (const link of links) await mutations.delete('task_tag', link.id as string);
       await mutations.markDeleted('tag', tags.find((t) => t.id === id)!, deletedAt);
       for (const { id: taskTagId, task_id: taskId } of links as { id: string; task_id: string }[]) {
-        if (!taskIds || taskIds.includes(taskId)) continue;
+        if (!known || known.some((link) => link.taskId === taskId && link.tagId === id)) continue;
         const edit = await mutations.lastEdit('task_tag', taskTagId, ['tag_id']);
         await mutations.raiseDeleted('tag', id, { edit: edit ?? mutations.performed.edit, other: mutations.performed.edit, changes: [tagged(taskId, { taskTagId, tagId: id })] });
       }

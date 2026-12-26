@@ -800,6 +800,23 @@ describe('an edit on one device and a deletion on another', () => {
     await desktop(OperationName.undoDeletion, undo('tags', tagId));
     assert.deepEqual([...(await h.sql`SELECT task_id FROM task_tags WHERE tag_id = ${tagId}`)], []);
   });
+
+  it('lists a tag put on a task elsewhere, though the device knew of another in the same group on it', async () => {
+    const [people, alice, bob] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    for (const [tagId, name, parentId] of [[people, 'People', null], [alice, 'Alice', people], [bob, 'Bob', people]] as const) {
+      await perform(OperationName.createTag, { tagId, name, parentId, position: 'a0' });
+    }
+    const [taskId, known] = [await task('Plan the party'), crypto.randomUUID()];
+    await perform(OperationName.tagTask, { taskTagId: known, taskId, tagId: alice });
+    await phone(OperationName.tagTask, [{ op: 'PUT', table: 'task_tags', id: crypto.randomUUID(), data: { task_id: taskId, tag_id: bob } }]);
+
+    await desktop(OperationName.deleteTag, [
+      ...[people, alice, bob].flatMap((id) => patch('tags', id, { deleted_at: deletedAt }, { deleted_at: null })),
+      { op: 'DELETE', table: 'task_tags', id: known, old: { task_id: taskId, tag_id: alice } },
+    ]);
+
+    assert.deepEqual((await about(people, alice, bob)).map((c) => [c.entityId, c.kind]), [[bob, 'deleted']]);
+  });
 });
 
 describe('undoing a deletion', () => {

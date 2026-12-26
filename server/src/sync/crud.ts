@@ -477,10 +477,10 @@ const translators: Record<string, (entries: CrudEntry[], beneath: string[] | und
         throw new Malformed('Deleting a tag only deletes it and the tags beneath it, and takes them off tasks.');
       }
     }
-    // The previous values a removed link comes with say which task it was on; without them, any task may have had the tag.
-    const links = entries.filter((entry) => entry.op === 'DELETE');
-    const taskIds = links.every(({ old }) => isUuid(old?.task_id)) ? links.map(({ old }) => old!.task_id) : undefined;
-    return { tagId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tags'), taskIds };
+    // The previous values a removed link comes with say which tag was on which task; without them, any may have been.
+    const removed = entries.filter((entry) => entry.op === 'DELETE');
+    const links = removed.every(({ old }) => isUuid(old?.task_id) && isUuid(old.tag_id)) ? removed.map(({ old }) => ({ taskId: old!.task_id, tagId: old!.tag_id })) : undefined;
+    return { tagId: id, deletedAt: data.deleted_at, beneath: alongside(entries, 'tags'), links };
   },
 
   [OperationName.tagTask](entries) {
