@@ -6,7 +6,7 @@ import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, putBackIn, raiseFinished, raiseLanded, raiseReopened } from './containers.ts';
 import { checkParent, nestTask } from './prerequisites.ts';
-import { editDeleted, undoDeletion } from './undeletion.ts';
+import { completeDeleted, editDeleted, undoDeletion } from './undeletion.ts';
 import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
 import { designateFolder, designatePeopleTag } from './settings.ts';
 import { addTaskTag, raiseTagDeleted, tagOperations } from './tags.ts';
@@ -313,7 +313,7 @@ export const completeTask: OperationDefinition<CompleteTaskArgs> = {
     // Completed on two devices (or dropped or deleted on the other): the first stands, and creates the one next occurrence.
     const closing = { entity: 'task', row: task, end: 'completed_at', at: completedAt } as const;
     if (task.completed_at !== null || task.dropped_at !== null) return raiseFinished(mutations, closing);
-    if (task.deleted_at !== null) return editDeleted(mutations, 'task', task, { completed_at: completedAt });
+    if (task.deleted_at !== null) return completeDeleted(mutations, closing, beneath);
     await keepUnseen(mutations, closing, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: task.project_id as string | null });
     for (const t of beneathOf(taskId, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {

@@ -660,6 +660,48 @@ describe('an edit on one device and a deletion on another', () => {
     assert.deepEqual(await outline(projectId), ['Pay the rent', 'Pay the rent']);
   });
 
+  it('keeps the completion of what went along with it, whichever arrives first', async () => {
+    for (const first of ['the completion', 'the deletion']) {
+      const projectId = await project();
+      const [walls, second] = [await task('Do the walls', { projectId }), await project('Garden')];
+      const [sand, dig] = [await task('Sand', { projectId, parentId: walls }), await task('Dig', { projectId: second })];
+      const unseen = await task('Plant', { projectId: second, position: 'a1' });
+      // A repeat ends with what it is in.
+      await perform(OperationName.setTaskRepeat, { taskId: sand, mode: 'after_completion', timeZone: 'Europe/London' });
+      const complete = async () => {
+        await phone(OperationName.completeTask, alongside('tasks', walls, 'completed_at', [sand]));
+        await phone(OperationName.completeProject, alongside('projects', second, 'completed_at', [dig]));
+      };
+      const remove = async () => {
+        await desktop(OperationName.deleteTask, alongside('tasks', walls, 'deleted_at', [sand]));
+        await desktop(OperationName.deleteProject, alongside('projects', second, 'deleted_at', [dig, unseen]));
+      };
+      for (const send of first === 'the completion' ? [complete, remove] : [remove, complete]) await send();
+
+      await desktop(OperationName.undoDeletion, undo('tasks', walls));
+      await desktop(OperationName.undoDeletion, undo('projects', second));
+
+      assert.deepEqual(await outline(projectId), ['Do the walls', '  Sand'], first);
+      assert.deepEqual(await outline(second), ['Dig'], first);
+      const done = await h.sql`SELECT id FROM tasks WHERE completed_at IS NOT NULL AND id IN ${h.sql([walls, sand, dig, unseen])}`;
+      assert.deepEqual(new Set(done.map((t) => t.id)), new Set([walls, sand, dig]), first);
+      // Only what the phone did not know of, which came out of what it completed.
+      assert.deepEqual(new Set((await about(walls, sand, second, dig, unseen)).map((c) => c.entityId)), new Set([unseen]), first);
+    }
+  });
+
+  it('says so when a task completed along with something deleted had been moved out of it', async () => {
+    const [projectId, garden] = [await project(), await project('Garden')];
+    const shed = await task('Paint the shed', { projectId });
+    await desktop(OperationName.moveTask, patch('tasks', shed, { project_id: garden, position: 'a0' }, { project_id: projectId, parent_id: null, position: 'a0' }));
+    await desktop(OperationName.deleteProject, alongside('projects', projectId, 'deleted_at'));
+
+    await phone(OperationName.completeProject, alongside('projects', projectId, 'completed_at', [shed]));
+
+    assert.equal(await isOpen(shed), true);
+    assert.deepEqual((await about(shed)).map((c) => c.kind), ['refused']);
+  });
+
   it('does the same for projects, folders and tags', async () => {
     const [projectId, folderId, tagId] = [await project(), crypto.randomUUID(), crypto.randomUUID()];
     await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });

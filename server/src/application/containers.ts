@@ -175,7 +175,7 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
 }
 
 /** Tells the user which tasks a device finished or deleted along with something had been moved out of it by then, so stay as they are. */
-async function raiseMovedOut(mutations: Mutations, closing: Closing, known: readonly string[]): Promise<void> {
+export async function raiseMovedOut(mutations: Mutations, closing: Closing, known: readonly string[]): Promise<void> {
   const { row, end, at } = closing;
   for (const id of known) {
     const task = await mutations.read('task', id);

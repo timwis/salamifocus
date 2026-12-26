@@ -1,9 +1,9 @@
 import { ConflictKind, OperationName, settingsId, type ConflictDetails } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import { moveChildren, nearestOpenPlace, nearestSurviving, positionIn, putBackIn, raiseLanded, raiseOutside } from './containers.ts';
+import { moveChildren, nearestOpenPlace, nearestSurviving, positionIn, putBackIn, raiseLanded, raiseMovedOut, raiseOutside, type Closing } from './containers.ts';
 import type { Entity, Mutations, Row } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
-import { createSuccessor } from './recurrence.ts';
+import { beneathOf, createSuccessor } from './recurrence.ts';
 import { Rejection } from './rejection.ts';
 
 /**
@@ -12,6 +12,23 @@ import { Rejection } from './rejection.ts';
  */
 export async function editDeleted(mutations: Mutations, entity: Entity, row: Row, patch: Row): Promise<void> {
   if (mutations.performed.shown) await mutations.edit(entity, row.id as string, patch);
+}
+
+/**
+ * A task or project completed on a device after it was deleted on another: that is kept on it, as for `editDeleted`, and
+ * on the tasks in it that the device completed along with it, `known`.
+ */
+export async function completeDeleted(mutations: Mutations, closing: Closing, known: readonly string[] = []): Promise<void> {
+  const { entity, row, at } = closing;
+  if (!mutations.performed.shown) return;
+  // First, so that only what the user completed counts as completed by them (see `carriesOn`).
+  await mutations.edit(entity, row.id as string, { completed_at: at });
+  await raiseMovedOut(mutations, closing, known);
+  const [projectId, top] = entity === 'project' ? [row.id, null] : [row.project_id, row.id];
+  const tasks = await mutations.list('task', { column: 'project_id', value: projectId as string | null });
+  for (const t of beneathOf(top as string | null, tasks, (t) => t.dropped_at === null)) {
+    if (t.completed_at === null && known.includes(t.id as string)) await mutations.update('task', t.id as string, { completed_at: at });
+  }
 }
 
 const deletable = ['task', 'project', 'folder', 'tag'] as const;

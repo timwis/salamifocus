@@ -5,7 +5,7 @@ import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { beneathOf } from './recurrence.ts';
 import { Rejection } from './rejection.ts';
-import { editDeleted } from './undeletion.ts';
+import { completeDeleted, editDeleted } from './undeletion.ts';
 
 export function checkName(name: string): string {
   const problem = nameProblem(name);
@@ -319,7 +319,7 @@ export const completeProject: OperationDefinition<CompleteProjectArgs> = {
     if (project.kind === ProjectKind.singleActions) throw new Rejection('never_completed', 'A single-action list is never completed.');
     const closing = { entity: 'project', row: project, end: 'completed_at', at: completedAt } as const;
     if (project.completed_at !== null || project.dropped_at !== null) return raiseFinished(mutations, closing);
-    if (project.deleted_at !== null) return editDeleted(mutations, 'project', project, { completed_at: completedAt });
+    if (project.deleted_at !== null) return completeDeleted(mutations, closing, beneath);
     await keepUnseen(mutations, closing, beneath);
     const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
     for (const t of beneathOf(null, tasks, (t) => t.dropped_at === null && t.deleted_at === null)) {

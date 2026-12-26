@@ -206,13 +206,17 @@ export class Mutations {
     return last?.moved ?? false;
   }
 
-  /** Whether a task, before the operation being applied, was completed or skipped after it was last deleted. */
+  /**
+   * Whether a task, before the operation being applied, was completed or skipped after it was last deleted: itself,
+   * which is what such an operation changes first, and not along with what it is in.
+   */
   async carriesOn(taskId: string): Promise<boolean> {
-    const [latest] = await this.#tx<{ name: string }[]>`
-      SELECT o.name FROM changes ch JOIN operations o ON o.id = ch.operation_id
+    const [latest] = await this.#tx<{ name: string; itself: boolean }[]>`
+      SELECT o.name, (SELECT entity_id FROM changes WHERE operation_id = o.id ORDER BY id LIMIT 1) = ${taskId} AS itself
+      FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE ch.entity = 'task' AND ch.entity_id = ${taskId} AND ch.after ?| ${this.#tx.array(['deleted_at', 'completed_at', 'dropped_at'])}
       ORDER BY ch.id DESC LIMIT 1`;
-    return latest?.name === OperationName.completeTask || latest?.name === OperationName.skipTask;
+    return latest !== undefined && latest.itself && (latest.name === OperationName.completeTask || latest.name === OperationName.skipTask);
   }
 
   /** Which of a row's values, among some columns, were set by an edit the device had not seen, and the latest such edit. */
