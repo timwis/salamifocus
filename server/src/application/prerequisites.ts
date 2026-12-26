@@ -6,9 +6,9 @@ import { checkPosition } from './organisation.ts';
 import { Rejection } from './rejection.ts';
 
 /** Checks that a task in `projectId` can go beneath `parentId`: the parent exists, is unfinished and is in the same project. */
-export async function checkParent(mutations: Mutations, projectId: string | null, parentId: string): Promise<void> {
+export async function checkParent(mutations: Mutations, projectId: string | null, parentId: string, { orDeleted = false } = {}): Promise<void> {
   const parent = await mutations.read('task', parentId);
-  if (!parent || parent.deleted_at !== null) throw new Rejection('not_found', 'That task no longer exists.');
+  if (!parent || (parent.deleted_at !== null && !orDeleted)) throw new Rejection('not_found', 'That task no longer exists.');
   // Another device may have completed it while this one was offline.
   if (parent.completed_at !== null) throw new Rejection('parent_completed', 'That task has already been completed.');
   const seen = new Set<string>();
@@ -55,7 +55,8 @@ export const nestTask: OperationDefinition<NestTaskArgs> = {
       if (!task) throw new Rejection('not_found', 'That task no longer exists.');
       if (parentId !== null) {
         const projectId = task.project_id as string | null;
-        await checkParent(mutations, projectId, parentId);
+        // One put there on a device after both were deleted elsewhere is kept there, in case that is undone.
+        await checkParent(mutations, projectId, parentId, { orDeleted: mutations.performed.shown && task.deleted_at !== null });
         const tasks = await mutations.list('task', { column: 'project_id', value: projectId });
         const parents = new Map(tasks.map((t) => [t.id as string, t.parent_id as string | null]));
         if (wouldNestInItself(taskId, parentId, (id) => parents.get(id))) {

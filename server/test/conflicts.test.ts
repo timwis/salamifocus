@@ -723,6 +723,22 @@ describe('an edit on one device and a deletion on another', () => {
     }
   });
 
+  it('keeps where a task was put beneath another, when both had been deleted', async () => {
+    const projectId = await project();
+    const [paint, sand, buy] = [await task('Paint', { projectId }), await task('Sand', { projectId, position: 'a1' }), await task('Buy paint', { projectId, position: 'a2' })];
+    await desktop(OperationName.deleteProject, alongside('projects', projectId, 'deleted_at', [paint, sand, buy]));
+    const nest = (id: string, parentId: string) => phone(OperationName.nestTask, patch('tasks', id, { parent_id: parentId }, { parent_id: null }));
+
+    assert.equal(await nest(sand, paint), 'applied');
+    assert.equal(await nest(paint, sand), 'would_nest_in_itself');
+    assert.equal(await desktop(OperationName.nestTask, patch('tasks', await task('Dig'), { parent_id: paint }, { parent_id: null })), 'not_found');
+    assert.deepEqual((await about(sand)).map((c) => c.kind), ['deleted']);
+    await desktop(OperationName.undoDeletion, undo('projects', projectId));
+
+    assert.deepEqual(await outline(projectId), ['Paint', '  Sand', 'Buy paint']);
+    assert.deepEqual(await about(sand, buy), []);
+  });
+
   it('does the same for projects, folders and tags', async () => {
     const [projectId, folderId, tagId] = [await project(), crypto.randomUUID(), crypto.randomUUID()];
     await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });
