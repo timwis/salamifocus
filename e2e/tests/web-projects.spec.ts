@@ -295,8 +295,6 @@ test('Space completes a task, focus moves to the next row, and an emptied single
 test('the mouse works too: clicking a perspective or empty space leaves the keys working, and buttons add things', async ({ page }) => {
   const phone = await SimulatedDevice.signIn();
   const { folderId } = await phone.createFolder(`Garage ${run}`, { position: 'a6' });
-  // Leaves empty space below the sidebar's items, which earlier tests in the run add to.
-  await page.setViewportSize({ width: 1280, height: 1600 });
   await signIn(page);
 
   // Clicking Projects puts focus in the sidebar, so N works straight away.
@@ -305,6 +303,10 @@ test('the mouse works too: clicking a perspective or empty space leaves the keys
   await expect(page.locator(':focus')).toHaveAttribute('role', 'treeitem');
   await treeItem(page, `Garage ${run}`).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${folderId}$`));
+  // Leaves empty space below the sidebar's items, however many earlier tests in the run have added.
+  const items = sidebar(page).getByRole('treeitem');
+  const itemsHeight = (await items.count()) * (await items.first().boundingBox())!.height;
+  await page.setViewportSize({ width: 1280, height: Math.ceil(itemsHeight) + 400 });
   const box = (await sidebar(page).boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height - 5);
   await expect(treeItem(page, `Garage ${run}`)).toBeFocused();
