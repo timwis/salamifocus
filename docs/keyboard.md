@@ -38,7 +38,7 @@ Devices that have been apart can change the same thing. Both changes stand where
 
 - **Two changes to the same thing.** The one that reached the server last stands on every device. **Restore what was replaced** puts the other back.
 - **A change that could not be done.** It is listed with what it would have changed and why it was refused: for example, two tasks each moved beneath the other, of which only the first to reach the server is.
-- **Something moved so that it is not lost.** A task added on one device to something completed, dropped or deleted on another goes to the nearest place still open, or to the Inbox if its project has gone. If it was deleted, **Undo the deletion** brings that back, with the task in it again.
+- **Something moved so that it is not lost.** A task added on one device to something completed, dropped or deleted on another goes to the nearest place still open, or to the Inbox if its project has gone. If it was deleted, **Undo the deletion** brings that back, with the task in it again. If it was completed or dropped, reopening it puts the task back in it.
 - **A change to something deleted.** It stays deleted, with the change kept. **Undo the deletion** brings it back with the change, along with everything else that deletion took.
 - **Something brought back.** Reopening a task also reopens what it is in. This is listed when that had been completed or dropped on another device, unknown to the one that reopened the task.
 

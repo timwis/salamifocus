@@ -4,7 +4,7 @@ import { resolveConflict } from './conflicts.ts';
 import type { Mutations, Row } from './mutations.ts';
 import { checkOpenProject, organisationOperations } from './organisation.ts';
 import { Rejection } from './rejection.ts';
-import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, raiseFinished, raiseLanded, raiseReopened } from './containers.ts';
+import { keepUnseen, moveChildren, nearestOpenPlace, positionIn, putBackIn, raiseFinished, raiseLanded, raiseReopened } from './containers.ts';
 import { checkParent, nestTask } from './prerequisites.ts';
 import { editDeleted, undoDeletion } from './undeletion.ts';
 import { beneathOf, createSuccessor, removeTasks, untouchedSuccessor, setTaskRepeat } from './recurrence.ts';
@@ -413,8 +413,9 @@ export interface ReopenTaskArgs {
 /**
  * Marks a completed or dropped task unfinished again, and with it any completed or dropped task it is beneath, since
  * a task cannot be done while one of its prerequisites is not, or inside something dropped; a completed or dropped
- * project it is in is brought back too. The tasks beneath it stay as they are. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away
- * if nothing has been done to it since; otherwise both are kept (a client asks the user first).
+ * project it is in is brought back too. The tasks beneath it stay as they are, and any moved out when it was finished
+ * go back. Each completion stays in its task's history. A reopened repeating task's next occurrence is taken away if
+ * nothing has been done to it since; otherwise both are kept (a client asks the user first).
  */
 export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
   name: OperationName.reopenTask,
@@ -452,6 +453,7 @@ export const reopenTask: OperationDefinition<ReopenTaskArgs> = {
     for (const t of reopened) removed.push(...(await untouchedSuccessor(mutations, t)));
     for (const t of reopened) await mutations.update('task', t.id as string, { completed_at: null, dropped_at: null });
     await removeTasks(mutations, removed);
+    await putBackIn(mutations, new Set([...reopened.map((t) => t.id as string), ...(projectId === null ? [] : [projectId])]));
   },
 };
 

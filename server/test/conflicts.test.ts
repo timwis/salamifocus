@@ -844,6 +844,44 @@ describe('finishing and reopening on different devices', () => {
     assert.deepEqual(await about(sand, paint, projectId), []);
   });
 
+  it('puts back what had been moved out of something, once that is reopened', async () => {
+    const [projectId, garden] = [await project('Decorate'), await project('Garden')];
+    const walls = await task('Do the walls', { projectId });
+    const [sand, buy, paint, borrow] = [await task('Sand', { projectId, parentId: walls }), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    await phone(OperationName.createTask, added(buy, { title: 'Buy paint', project_id: projectId }));
+    await phone(OperationName.createTask, added(paint, { title: 'Paint', project_id: projectId, parent_id: walls }));
+    await phone(OperationName.createTask, added(borrow, { title: 'Borrow a ladder', project_id: projectId, position: 'a6' }));
+
+    await desktop(OperationName.dropProject, alongside('projects', projectId, 'dropped_at'), { beneath: [walls, sand] });
+    assert.deepEqual((await about(buy, paint, borrow)).map((c) => c.kind), ['relocated', 'relocated', 'relocated']);
+    await perform(OperationName.moveTask, { taskId: borrow, projectId: garden, position: 'a0' });
+    await desktop(OperationName.reopenProject, patch('projects', projectId, { dropped_at: null }, { dropped_at: '2026-11-13T07:15:00.000Z' }));
+
+    assert.deepEqual(await outline(projectId), ['Do the walls', '  Sand', '  Paint', 'Buy paint']);
+    assert.deepEqual(await outline(garden), ['Borrow a ladder']);
+    assert.deepEqual(await about(buy, paint, borrow), []);
+    const history = await h.application.history(buy);
+    assert.equal(summariseEntry(buy, history.at(-1)!), 'Put back, as what it was in was reopened');
+  });
+
+  it('does the same for what was beneath a task', async () => {
+    const projectId = await project();
+    const walls = await task('Do the walls', { projectId });
+    const [sand, paint] = [await task('Sand', { projectId, parentId: walls }), crypto.randomUUID()];
+    await desktop(OperationName.createTask, added(paint, { title: 'Paint', project_id: projectId, parent_id: sand }));
+    await phone(OperationName.completeTask, alongside('tasks', walls, 'completed_at', [sand]));
+    assert.deepEqual(await outline(projectId), ['Do the walls', '  Sand', 'Paint']);
+
+    // What it was put beneath is still completed, so it stays out.
+    await phone(OperationName.reopenTask, reopen(walls));
+    assert.deepEqual(await outline(projectId), ['Do the walls', '  Sand', 'Paint']);
+    assert.deepEqual((await about(paint)).map((c) => c.kind), ['relocated']);
+
+    await phone(OperationName.reopenTask, reopen(sand));
+    assert.deepEqual(await outline(projectId), ['Do the walls', '  Sand', '    Paint']);
+    assert.deepEqual(await about(paint), []);
+  });
+
   it('keeps the first when something is completed on one device and dropped on another, and lists the other', async () => {
     const [taskId, projectId] = [await task('Paint'), await project()];
     await phone(OperationName.dropTask, alongside('tasks', taskId, 'dropped_at'), { at: '07:15', beneath: [] });

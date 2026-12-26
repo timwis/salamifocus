@@ -1,6 +1,6 @@
 import { isProjectKind, nameProblem, normaliseName, OperationName, positionProblem, ProjectKind, ProjectStatus, scopeFolderColumn, settingsId, wouldNestInItself } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import { keepUnseen, nearestSurviving, raiseFinished, raiseOutside } from './containers.ts';
+import { keepUnseen, nearestSurviving, putBackIn, raiseFinished, raiseOutside } from './containers.ts';
 import type { Mutations } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { beneathOf } from './recurrence.ts';
@@ -355,16 +355,21 @@ export const dropProject: OperationDefinition<DropProjectArgs> = {
   },
 };
 
-/** Brings back a completed or dropped project. Tasks completed with it stay completed; dropped ones were never changed. */
+/**
+ * Brings back a completed or dropped project. Tasks completed with it stay completed; dropped ones were never changed.
+ * Any added elsewhere and moved out when it was finished go back.
+ */
 export const reopenProject: OperationDefinition<ProjectArgs> = {
   name: OperationName.reopenProject,
   parse(input) {
     return { projectId: args.uuid(args.record(input), 'projectId') };
   },
   async apply(mutations, { projectId }) {
+    await mutations.lock('task-hierarchy');
     const project = await mutations.read('project', projectId);
     if (project && project.deleted_at !== null) return editDeleted(mutations, 'project', project, { completed_at: null, dropped_at: null });
     await mutations.update('project', projectId, { completed_at: null, dropped_at: null });
+    await putBackIn(mutations, new Set([projectId]));
   },
 };
 

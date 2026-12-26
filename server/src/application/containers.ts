@@ -208,8 +208,10 @@ async function isInside(mutations: Mutations, task: Row, { entity, row }: Closin
 export async function putBackIn(mutations: Mutations, broughtBack: ReadonlySet<string>): Promise<void> {
   for (const conflict of await mutations.list('conflict', { column: 'resolved_at', value: null })) {
     const { container, changes } = conflict.details as unknown as ConflictDetails;
-    if (conflict.kind !== ConflictKind.relocated || !container || !broughtBack.has(container.id)) continue;
+    if (conflict.kind !== ConflictKind.relocated || !container) continue;
     const { entityId, before } = changes[0]!;
+    // What it was beneath can have been finished along with something further up, which is the one the conflict names.
+    if (![container.id, before?.parent_id, before?.project_id].some((id) => broughtBack.has(id as string))) continue;
     const item = { entity: changes[0]!.entity as Entity, id: entityId };
     if (!(await mutations.movedSince(conflict.id as string, item)) && !(await putBack(mutations, item, before as Row))) continue;
     await mutations.update('conflict', conflict.id as string, { resolved_at: mutations.now });

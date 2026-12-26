@@ -98,8 +98,9 @@ export function summariseEntry(itemId: string, { operation, changes }: HistoryEn
   if (own?.kind === 'create' && (operation === OperationName.completeTask || operation === OperationName.skipTask)) return 'Created as the next occurrence';
   // Completing that one again brings this one back under the same id, with this in its history.
   if (own?.kind === 'delete' && operation === OperationName.reopenTask) return 'Removed, as the one before it was reopened';
-  if (own?.kind === 'update' && operation in ending && !['completed_at', 'dropped_at', 'deleted_at'].some((column) => column in (own.after ?? {}))) {
-    return `Moved out, as what it was in was ${ending[operation]}`;
+  if (own?.kind === 'update' && !['completed_at', 'dropped_at', 'deleted_at'].some((column) => column in (own.after ?? {}))) {
+    if (operation in ending) return `Moved out, as what it was in was ${ending[operation]}`;
+    if (operation === OperationName.reopenTask || operation === OperationName.reopenProject) return 'Put back, as what it was in was reopened';
   }
   if (!own && operation === OperationName.deleteTag) return 'Tag deleted';
   return summariseOperation(operation);
