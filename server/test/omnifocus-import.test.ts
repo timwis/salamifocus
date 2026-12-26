@@ -6,6 +6,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { describeActor, OperationName, summariseEntry, Visibility, type OrganisationNode, type TagNode } from '@salamifocus/domain';
 import { ImportRefused, importOmniFocus } from '../src/import/index.ts';
 import { ExportProblem } from '../src/import/omnifocus-export.ts';
+import type { LossKind } from '../src/import/report.ts';
 import { operationsFromCrud } from '../src/sync/crud.ts';
 import { createHarness, owner, type Harness } from './harness.ts';
 
@@ -238,12 +239,147 @@ describe('importing from OmniFocus', () => {
       [/projects\[0\]\.status should be/, exported((data) => (data.projects[0].status = 'Sleeping'))],
       [/refers to a tag that is not in it: missing/, exported((_data, named) => named('Cut the paper windows').tagIds.push('missing'))],
       [/Prime the panel/, exported((_data, named) => (named('Sequential demonstration').childIds = [named('Paint the panel').id]))],
+      [
+        /does not say where “Tools” is/,
+        exported((data, named) => {
+          data.rootTagIds = data.rootTagIds.filter((id: string) => id !== named('Tools').id);
+          named('Winter sculpture').tagIds = [named('Tools').id];
+        }),
+      ],
       [/Paint the panel/, exported((_data, named) => named('Prime the panel').childIds.push(named('Paint the panel').id))],
     ];
     for (const [message, data] of problems) {
       await assert.rejects(load(data), (error) => error instanceof ExportProblem && message.test(error.message), String(message));
     }
     assert.deepEqual(await h.application.organisation(), []);
+  });
+});
+
+describe('what an import from OmniFocus reports as lost or changed', () => {
+  /** The items reported under a heading, by their own names, with what is said about each. */
+  async function losses(data: Exported) {
+    const found: Partial<Record<LossKind, [string, string | null][]>> = {};
+    for (const { kind, path, detail } of (await load(data)).losses) (found[kind] ??= []).push([path.at(-1)!, detail]);
+    return found;
+  }
+
+  it('lists every item in the fictional database that salamifocus cannot keep as it was', async () => {
+    assert.deepEqual(await losses(exported()), {
+      attachments: [['Cut the paper windows', 'sample.txt']],
+      repeat: [
+        ['Check the studio smoke alarm', 'FREQ=MONTHLY (Regularly, by DueDate)'],
+        ['Oil the model gears', 'FREQ=MONTHLY (FromCompletion, by DeferDate)'],
+      ],
+      sequential: [['Sequential demonstration', null]],
+      untagged: [
+        ['Assemble the lantern', null],
+        ['Choose a paint colour (date entered without time)', null],
+        ['Check the studio smoke alarm', null],
+        ['Oil the model gears', null],
+        ['Choose a sculpture base', null],
+        ['Prime the panel', null],
+        ['Paint the panel', null],
+      ],
+    });
+  });
+
+  it('says where each item is', async () => {
+    const { losses } = await load();
+    assert.deepEqual(losses.find((loss) => loss.kind === 'attachments')?.path, ['Fictional workshop', 'Autumn exhibition', 'Build a model lighthouse', 'Assemble the lantern', 'Cut the paper windows']);
+  });
+
+  it('lists what a project held that projects here do not', async () => {
+    const found = await losses(
+      exported((_data, named) => {
+        Object.assign(named('Winter sculpture'), {
+          note: 'Ask about marble.\nOr plaster.',
+          tagIds: [named('Home studio').id],
+          flagged: true,
+          effectiveFlagged: true,
+          completedByChildren: true,
+          estimatedMinutes: 90,
+          plannedDate: '2026-12-01T09:00:00.000Z',
+          attachments: [{ name: 'plan.pdf' }, { name: null }],
+          repetitionRule: { ruleString: 'FREQ=YEARLY', scheduleType: 'Regularly', anchorDateKey: 'DueDate' },
+        });
+        named('Choose a sculpture base').effectiveFlagged = true;
+      }),
+    );
+
+    const project = (detail: string | null) => [['Winter sculpture', detail]];
+    assert.deepEqual(found.projectNote, project('Ask about marble.\nOr plaster.'));
+    assert.deepEqual(found.projectTags, project('Context : Home studio'));
+    assert.deepEqual(found.projectFlag, project(null));
+    assert.deepEqual(found.completesItself, project(null));
+    assert.deepEqual(found.estimate, project('90 minutes'));
+    assert.deepEqual(found.plannedDate, project('1 Dec 2026, 09:00'));
+    assert.deepEqual(found.attachments?.at(-1), ['Winter sculpture', 'plan.pdf, unnamed']);
+    assert.deepEqual(found.repeat?.at(-1), ['Winter sculpture', 'FREQ=YEARLY (Regularly, by DueDate)']);
+    assert.deepEqual(found.inheritedFlag, [['Choose a sculpture base', null]]);
+    assert.equal((await taskCalled('Choose a sculpture base')).flagged, false);
+  });
+
+  it('lists tasks whose settings are not kept', async () => {
+    const found = await losses(
+      exported((_data, named) => {
+        // Only matters for a task with others beneath it.
+        for (const name of ['Assemble the lantern', 'Prime the panel']) Object.assign(named(name), { sequential: true, completedByChildren: true });
+        Object.assign(named('Paint the panel'), { linkedFileURLs: ['file:///panel.svg'], estimatedMinutes: 1 });
+        named('Capture a fictional idea').assignedContainerId = named('Winter sculpture').id;
+        named('Prime the panel').added = null;
+      }),
+    );
+
+    assert.deepEqual(found.sequential, [['Assemble the lantern', null], ['Sequential demonstration', null]]);
+    assert.deepEqual(found.completesItself, [['Assemble the lantern', null]]);
+    assert.deepEqual(found.links, [['Paint the panel', 'file:///panel.svg']]);
+    assert.deepEqual(found.estimate, [['Paint the panel', '1 minute']]);
+    assert.deepEqual(found.assigned, [['Capture a fictional idea', 'Winter sculpture']]);
+    assert.deepEqual(found.noAddedDate, [['Prime the panel', null]]);
+    assert.equal((await taskCalled('Prime the panel')).createdAt, '2026-11-13T14:06:36.974Z');
+    assert.equal((await taskCalled('Capture a fictional idea')).projectId, null);
+  });
+
+  it('lists tags that were on hold or dropped, which are ordinary tags here', async () => {
+    const found = await losses(
+      exported((_data, named) => {
+        named('Home studio').status = 'OnHold';
+        named('Tools').status = 'Dropped';
+      }),
+    );
+
+    assert.deepEqual(found.tagOnHold, [['Home studio', '1 task']]);
+    assert.deepEqual(found.tagDropped, [['Tools', '1 task']]);
+    assert.deepEqual(tagTree(await h.application.tags()), [{ Context: ['Home studio'] }, 'Tools']);
+  });
+
+  it('gives anything without a name one, and lists it', async () => {
+    const data = exported((data, named) => {
+      data.projects.find((p: Exported) => p.name === 'Workshop errands').name = ' ';
+      for (const name of ['Autumn exhibition', 'Tools', 'Capture a fictional idea']) named(name).name = '';
+    });
+
+    const report = await load(data);
+
+    assert.deepEqual(
+      report.losses.filter((loss) => loss.kind === 'noName').map((loss) => loss.path),
+      [['Untitled'], ['Fictional workshop', 'Untitled'], ['Fictional workshop', 'Untitled'], ['Inbox', 'Untitled']],
+    );
+    assert.ok((await h.application.inbox()).some((t) => t.title === 'Untitled'));
+  });
+
+  it('says nothing about completed and dropped items, which are only counted', async () => {
+    const found = await losses(exported((_data, named) => (named('Pack spare paper').attachments = [{ name: 'receipt.pdf' }])));
+    assert.deepEqual(found.attachments, [['Cut the paper windows', 'sample.txt']]);
+  });
+
+  it('keeps the report with the import, and lists what no export holds', async () => {
+    const report = await load();
+
+    const [row] = await h.sql<{ id: string }[]>`SELECT id FROM operations WHERE name = ${OperationName.importOmniFocus}`;
+    assert.deepEqual((await h.application.operation(row!.id))?.submitted, report);
+    assert.ok(report.limitations.some((line) => line.includes('Custom perspectives')));
+    assert.ok(report.limitations.some((line) => line.includes('Europe/London')));
   });
 });
 
@@ -259,10 +395,18 @@ describe('the import-omnifocus command', () => {
     const { output, errors, code } = await run(fixture);
 
     assert.deepEqual([errors, code], ['', 0]);
-    assert.match(output, /Imported\n  2 folders\n  3 projects\n  1 single-action list\n  9 tasks\n  3 tags\n  1 of the tasks in the Inbox/);
+    assert.match(output, /Imported\n  2 folders\n  3 projects\n  1 single-action list\n  9 tasks\n  3 tags\n  1 of the tasks from the OmniFocus Inbox/);
     assert.match(output, /Left out, as completed\n  1 project\n  2 tasks/);
     assert.match(output, /Left out, as dropped\n  1 project\n  2 tasks/);
+    assert.match(output, /\nSequential in OmniFocus.* \(1\)\n  Fictional workshop : Sequential demonstration\n/);
+    assert.match(output, / : Cut the paper windows: sample\.txt\n/);
+    assert.match(output, /\nTrue of the whole import\n  No original-edit history/);
     assert.equal((await taskCalled('Cut the paper windows')).flagged, true);
+  });
+
+  it('prints a project’s note in full, so it can be kept by hand', async () => {
+    const { output } = await run(JSON.stringify(exported((_data, named) => (named('Winter sculpture').note = 'Ask about marble.\nOr plaster.\n'))));
+    assert.match(output, /\n  Fictional workshop : Winter sculpture:\n    Ask about marble\.\n    Or plaster\.\n/);
   });
 
   it('says why it imported nothing', async () => {

@@ -1,3 +1,5 @@
+import { isTimeZone } from '@salamifocus/domain';
+
 // Reads the file investigation/omnifocus/scripts/export.js makes from an OmniFocus database (ADR 0002), checking all
 // of it first, so an import never gets part way through a file it cannot make sense of.
 
@@ -19,6 +21,7 @@ const time: Reader<string> = (value, where) => {
   const parsed = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isNaN(parsed) ? wrong(where, 'a time') : new Date(parsed).toISOString();
 };
+const zone: Reader<string> = (value, where) => (typeof value === 'string' && isTimeZone(value) ? value : wrong(where, 'a time zone'));
 const oneOf =
   <T extends string>(...options: T[]): Reader<T> =>
   (value, where) =>
@@ -65,6 +68,8 @@ const tag = object({
   status: oneOf('Active', 'OnHold', 'Dropped'),
 });
 
+const repetition = object({ ruleString: text, scheduleType: optional(text), anchorDateKey: optional(text) });
+
 const task = object({
   id: text,
   name: text,
@@ -76,13 +81,24 @@ const task = object({
   effectiveDropDate: optional(time),
   deferDate: optional(time),
   dueDate: optional(time),
+  plannedDate: optional(time),
   flagged: yesOrNo,
+  /** Whether it is flagged, itself or by something it is in. */
+  effectiveFlagged: yesOrNo,
+  sequential: yesOrNo,
+  completedByChildren: yesOrNo,
   note: text,
+  estimatedMinutes: optional(amount),
+  repetitionRule: optional(repetition),
+  attachments: list(object({ name: optional(text) })),
+  linkedFileURLs: list(text),
+  /** For a task in the Inbox, what it will move into when OmniFocus next cleans up. */
+  assignedContainerId: optional(text),
 });
 
 const wholeExport = object({
   exportedAt: time,
-  source: object({ document: text, timeZone: text }),
+  source: object({ document: text, timeZone: zone }),
   rootFolderIds: list(text),
   rootTagIds: list(text),
   inboxIds: list(text),
@@ -90,6 +106,7 @@ const wholeExport = object({
   projects: list(project),
   tags: list(tag),
   tasks: list(task),
+  limitations: list(text),
 });
 
 export type OmniFocusExport = Read<typeof wholeExport>;
