@@ -720,6 +720,7 @@ describe('undoing a deletion', () => {
 
     assert.deepEqual(await outline(projectId), ['Paint', '  Clean brushes', '  Buy brushes']);
     assert.deepEqual(await outline(garden), ['Borrow a ladder']);
+    assert.deepEqual((await h.sql`SELECT parent_id FROM tasks WHERE id = ${borrow}`).map((t) => t.parent_id), [null]);
     assert.deepEqual(await about(paint, buy, borrow, clean), []);
   });
 
@@ -733,6 +734,46 @@ describe('undoing a deletion', () => {
 
     assert.ok((await h.application.inbox()).some((t) => t.id === taskId));
     assert.deepEqual((await about(taskId)).map((c) => c.kind), ['relocated']);
+  });
+
+  it('brings back what was dropped as it was, with the tasks in it', async () => {
+    const [projectId, second] = [await project(), await project('Garden')];
+    const [sand, paint, walls] = [await task('Sand', { projectId }), await task('Paint', { projectId, position: 'a1' }), await task('Do the walls', { projectId: second })];
+    const buy = await task('Buy paint', { projectId: second, parentId: walls });
+    await perform(OperationName.dropProject, { projectId });
+    await perform(OperationName.dropTask, { taskId: walls });
+    for (const id of [projectId, second]) await perform(OperationName.deleteProject, { projectId: id });
+
+    for (const id of [projectId, second]) await desktop(OperationName.undoDeletion, undo('projects', id));
+
+    assert.deepEqual(await outline(projectId), ['Sand', 'Paint']);
+    assert.deepEqual(await outline(second), ['Do the walls', '  Buy paint']);
+    assert.deepEqual(await about(projectId, sand, paint, walls, buy), []);
+  });
+
+  it('takes a task out, and says so, when what it is in was finished on a device that did not know of it', async () => {
+    const projectId = await project();
+    const sand = await task('Sand', { projectId });
+    await desktop(OperationName.deleteProject, alongside('projects', projectId, 'deleted_at', [sand]));
+    await phone(OperationName.completeProject, alongside('projects', projectId, 'completed_at'));
+
+    await desktop(OperationName.undoDeletion, undo('projects', projectId));
+
+    assert.ok((await h.application.inbox()).some((t) => t.id === sand));
+    assert.deepEqual((await about(projectId, sand)).map((c) => [c.entityId, c.kind]), [[sand, 'relocated']]);
+  });
+
+  it('goes on listing what had been moved out of something still finished', async () => {
+    const projectId = await project();
+    const paint = crypto.randomUUID();
+    await phone(OperationName.completeProject, alongside('projects', projectId, 'completed_at'));
+    await desktop(OperationName.createTask, added(paint, { title: 'Paint', project_id: projectId }));
+    await perform(OperationName.deleteProject, { projectId });
+
+    await desktop(OperationName.undoDeletion, undo('projects', projectId));
+
+    assert.ok((await h.application.inbox()).some((t) => t.id === paint));
+    assert.deepEqual((await about(paint)).map((c) => c.kind), ['relocated']);
   });
 
   it('brings back only what that deletion took, once', async () => {

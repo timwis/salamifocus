@@ -1,6 +1,6 @@
 import { ConflictKind, OperationName, settingsId, type ConflictDetails } from '@salamifocus/domain';
 import * as args from './arguments.ts';
-import { moveChildren, nearestOpenPlace, nearestSurviving, positionIn, raiseLanded, raiseOutside } from './containers.ts';
+import { moveChildren, nearestOpenPlace, nearestSurviving, positionIn, putBackIn, raiseLanded, raiseOutside } from './containers.ts';
 import type { Entity, Mutations, Row } from './mutations.ts';
 import type { OperationDefinition } from './operations.ts';
 import { createSuccessor } from './recurrence.ts';
@@ -61,7 +61,9 @@ export const undoDeletion: OperationDefinition<UndoDeletionArgs> = {
       if (change.entity === 'setting') await putSettingsBack(mutations, change.before as Row);
     }
     for (const item of restored) await findPlace(mutations, item);
-    await settleConflicts(mutations, new Set(restored.map((item) => item.id)));
+    const ids = new Set(restored.map((item) => item.id));
+    await settleChanges(mutations, ids);
+    await putBackIn(mutations, ids);
     for (const item of restored) if (item.entity === 'task') await carryOn(mutations, item.id);
   },
 };
@@ -91,41 +93,26 @@ async function findPlace(mutations: Mutations, { entity, id }: { entity: Deletab
     return raiseOutside(mutations, { entity, id }, column, row[column] as string | null, above);
   }
   const place = { projectId: row.project_id as string | null, parentId: row.parent_id as string | null };
-  const landing = await nearestOpenPlace(mutations, place);
   const finished = row.completed_at !== null || row.dropped_at !== null;
-  // What was finished already can stay in something finished.
-  if (!landing.closed || (finished && landing.closed.end !== 'deleted_at')) return;
+  // What is finished itself can stay in something finished, and so can what was in it like that when deleted.
+  const landing = await nearestOpenPlace(mutations, place, {
+    closes: async (above) => above.end === 'deleted_at' || (!finished && (await mutations.finishedSinceDeletion(above, id))),
+  });
+  if (!landing.closed) return;
   const position = await positionIn(mutations, landing, landing.after);
   await mutations.update('task', id, { project_id: landing.projectId, parent_id: landing.parentId, position });
   await moveChildren(mutations, id, place.projectId, landing.projectId);
   await raiseLanded(mutations, id, { ...place, position: row.position as string | null }, { ...landing, position });
 }
 
-/** Deals with the conflicts that undoing the deletion answers. */
-async function settleConflicts(mutations: Mutations, restored: ReadonlySet<string>): Promise<void> {
+/** Deals with the conflicts about changes to what has been brought back. */
+async function settleChanges(mutations: Mutations, restored: ReadonlySet<string>): Promise<void> {
   for (const conflict of await mutations.list('conflict', { column: 'resolved_at', value: null })) {
-    const { container, changes } = conflict.details as unknown as ConflictDetails;
-    if (conflict.kind === ConflictKind.deleted && restored.has(conflict.entity_id as string)) {
-      // Put on a task while the tag was deleted, or not known of when it was.
-      for (const change of changes) if (change.entity === 'task_tag' && change.after) await putTagBack(mutations, change.entityId, change.after as Row);
-    } else if (conflict.kind === ConflictKind.relocated && container && restored.has(container.id)) {
-      const change = changes[0]!;
-      await putBackIn(mutations, change.entity as Entity, change.entityId, change.before as Row, change.after as Row);
-    } else continue;
+    if (conflict.kind !== ConflictKind.deleted || !restored.has(conflict.entity_id as string)) continue;
+    // Put on a task while the tag was deleted, or not known of when it was.
+    for (const change of (conflict.details as unknown as ConflictDetails).changes) if (change.entity === 'task_tag' && change.after) await putTagBack(mutations, change.entityId, change.after as Row);
     await mutations.update('conflict', conflict.id as string, { resolved_at: mutations.now });
   }
-}
-
-/** Returns something to where it was before it was moved out, if it is still in what it was moved to. */
-async function putBackIn(mutations: Mutations, entity: Entity, id: string, before: Row, after: Row): Promise<void> {
-  const row = await mutations.read(entity, id);
-  if (!row || row.deleted_at !== null || Object.keys(after).some((column) => column !== 'position' && row[column] !== after[column])) return;
-  if (entity !== 'task') return mutations.update(entity, id, before);
-  const was = { ...row, ...before };
-  const place = { projectId: was.project_id as string | null, parentId: was.parent_id as string | null };
-  if ((await nearestOpenPlace(mutations, place)).closed) return;
-  await mutations.update('task', id, before);
-  await moveChildren(mutations, id, row.project_id as string | null, place.projectId);
 }
 
 /** Creates the next occurrence of a repeating task that was completed or skipped on another device while it was deleted. */
@@ -133,5 +120,5 @@ async function carryOn(mutations: Mutations, taskId: string): Promise<void> {
   const task = (await mutations.read('task', taskId))!;
   const finishedAt = task.completed_at ?? task.dropped_at;
   if (!task.repeat_mode || finishedAt === null) return;
-  if (await mutations.finishedSinceDeletion(taskId)) await createSuccessor(mutations, task, finishedAt as string);
+  if (await mutations.carriesOn(taskId)) await createSuccessor(mutations, task, finishedAt as string);
 }

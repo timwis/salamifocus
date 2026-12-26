@@ -190,8 +190,24 @@ export class Mutations {
       ) ORDER BY id`;
   }
 
+  /** Whether something, now finished, was finished after a task was last deleted, before the operation being applied. */
+  async finishedSinceDeletion({ entity, id }: { entity: Entity; id: string }, taskId: string): Promise<boolean> {
+    const [last] = await this.#tx<{ since: boolean }[]>`
+      SELECT (SELECT max(id) FROM changes WHERE entity = ${entity} AND entity_id = ${id} AND after ?| ${this.#tx.array(['completed_at', 'dropped_at'])})
+           > (SELECT max(id) FROM changes WHERE entity = 'task' AND entity_id = ${taskId} AND after ? 'deleted_at') AS since`;
+    return last?.since ?? false;
+  }
+
+  /** Whether an item has moved again since the operation that raised a conflict about where that moved it to. */
+  async movedSince(conflictId: string, { entity, id }: { entity: Entity; id: string }): Promise<boolean> {
+    const [last] = await this.#tx<{ moved: boolean | null }[]>`
+      SELECT (SELECT operation_id FROM changes WHERE entity = ${entity} AND entity_id = ${id} AND after ?| ${this.#tx.array(['project_id', 'parent_id', 'folder_id'])} ORDER BY id DESC LIMIT 1)
+          <> (SELECT operation_id FROM changes WHERE entity = 'conflict' AND entity_id = ${conflictId} AND kind = 'create') AS moved`;
+    return last?.moved ?? false;
+  }
+
   /** Whether a task, before the operation being applied, was completed or skipped after it was last deleted. */
-  async finishedSinceDeletion(taskId: string): Promise<boolean> {
+  async carriesOn(taskId: string): Promise<boolean> {
     const [latest] = await this.#tx<{ name: string }[]>`
       SELECT o.name FROM changes ch JOIN operations o ON o.id = ch.operation_id
       WHERE ch.entity = 'task' AND ch.entity_id = ${taskId} AND ch.after ?| ${this.#tx.array(['deleted_at', 'completed_at', 'dropped_at'])}

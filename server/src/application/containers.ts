@@ -1,4 +1,4 @@
-import { comparePositions, ConflictKind, type ConflictEdit } from '@salamifocus/domain';
+import { comparePositions, ConflictKind, type ConflictDetails, type ConflictEdit } from '@salamifocus/domain';
 import type { Entity, Mutations, Row } from './mutations.ts';
 import { positionAfter } from './positions.ts';
 import { untouchedSuccessor } from './recurrence.ts';
@@ -44,9 +44,17 @@ interface Landing extends Place {
 /**
  * The nearest place to the one given where work can still be found: beneath the nearest task that is neither finished
  * nor gone, nor inside anything that is, or else at the top of the project, or in none when that is closed too.
+ * `closing` counts as closed already; `closes` says whether something finished or gone does, if not always.
  */
-export async function nearestOpenPlace(mutations: Mutations, { projectId, parentId }: Place, closing?: Closing): Promise<Landing> {
-  const endFor = (entity: Entity, row: Row) => (closing?.entity === entity && closing.row.id === row.id ? closing.end : endOf(row));
+export async function nearestOpenPlace(
+  mutations: Mutations,
+  { projectId, parentId }: Place,
+  { closing, closes = async () => true }: { closing?: Closing; closes?: (above: Closed & { end: EndColumn }) => Promise<boolean> } = {},
+): Promise<Landing> {
+  const endFor = async (entity: Entity, row: Row) => {
+    const end = closing?.entity === entity && closing.row.id === row.id ? closing.end : endOf(row);
+    return end && (await closes({ entity, id: row.id as string, end })) ? end : undefined;
+  };
   const parent = parentId === null ? null : await mutations.read('task', parentId);
   const landing: Landing = { projectId, parentId: parent ? parentId : null, closed: null, after: null };
   if (parentId !== null && !parent) landing.closed = { entity: 'task', id: parentId, end: undefined };
@@ -54,7 +62,7 @@ export async function nearestOpenPlace(mutations: Mutations, { projectId, parent
   const seen = new Set<string>();
   for (let above = parent; above && !seen.has(above.id as string); above = above.parent_id === null ? null : await mutations.read('task', above.parent_id as string)) {
     seen.add(above.id as string);
-    const end = endFor('task', above);
+    const end = await endFor('task', above);
     if (!end) continue;
     landing.closed ??= { entity: 'task', id: above.id as string, end };
     landing.after = above;
@@ -65,7 +73,7 @@ export async function nearestOpenPlace(mutations: Mutations, { projectId, parent
   if (parent) landing.projectId = parent.project_id as string | null;
   if (landing.projectId === null) return landing;
   const project = await mutations.read('project', landing.projectId);
-  const end = project ? endFor('project', project) : undefined;
+  const end = project ? await endFor('project', project) : undefined;
   if (project && !end) return landing;
   return { projectId: null, parentId: null, closed: landing.closed ?? { entity: 'project', id: landing.projectId, end }, after: null };
 }
@@ -155,7 +163,7 @@ export async function keepUnseen(mutations: Mutations, closing: Closing, known: 
   for (const task of added.reverse()) {
     const id = task.id as string;
     const from = { projectId, parentId: task.parent_id as string | null };
-    const landing = await nearestOpenPlace(mutations, from, closing);
+    const landing = await nearestOpenPlace(mutations, from, { closing });
     const after = asRow(landing, await positionIn(mutations, landing, landing.after));
     await mutations.update('task', id, after);
     await moveChildren(mutations, id, projectId, landing.projectId);
@@ -190,6 +198,38 @@ async function isInside(mutations: Mutations, task: Row, { entity, row }: Closin
     seen.add(id);
   }
   return false;
+}
+
+/**
+ * Called when things have been brought back: returns what had been moved out of them to where it was, unless it has
+ * moved again since, and deals with the conflicts about that. If where it was is still finished or gone, it stays
+ * where it is and is still listed.
+ */
+export async function putBackIn(mutations: Mutations, broughtBack: ReadonlySet<string>): Promise<void> {
+  for (const conflict of await mutations.list('conflict', { column: 'resolved_at', value: null })) {
+    const { container, changes } = conflict.details as unknown as ConflictDetails;
+    if (conflict.kind !== ConflictKind.relocated || !container || !broughtBack.has(container.id)) continue;
+    const { entityId, before } = changes[0]!;
+    const item = { entity: changes[0]!.entity as Entity, id: entityId };
+    if (!(await mutations.movedSince(conflict.id as string, item)) && !(await putBack(mutations, item, before as Row))) continue;
+    await mutations.update('conflict', conflict.id as string, { resolved_at: mutations.now });
+  }
+}
+
+/** Returns something to where it was, unless it has been deleted. False when that is not open. */
+async function putBack(mutations: Mutations, { entity, id }: { entity: Entity; id: string }, before: Row): Promise<boolean> {
+  const row = await mutations.read(entity, id);
+  if (!row || row.deleted_at !== null) return true;
+  if (entity !== 'task') {
+    await mutations.update(entity, id, before);
+    return true;
+  }
+  const was = { ...row, ...before };
+  const landing = await nearestOpenPlace(mutations, { projectId: was.project_id as string | null, parentId: was.parent_id as string | null });
+  if (landing.closed) return false;
+  await mutations.update('task', id, { ...before, project_id: landing.projectId });
+  await moveChildren(mutations, id, row.project_id as string | null, landing.projectId);
+  return true;
 }
 
 /**
