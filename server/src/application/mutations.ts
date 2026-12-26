@@ -132,7 +132,8 @@ export class Mutations {
       await this.raiseDeleted(entity, id, { edit: this.performed.edit, changes: changed.length === 0 ? [] : [updated(entity, id, changed, current, patch)] });
     }
     const unseen = await this.#unseenEdits(entity, current, Object.keys(patch));
-    const overwritten = Object.keys(unseen.values).filter((column) => current[column] !== (patch[column] ?? null));
+    // Finishing or reopening something is an edit of it only once it is deleted, which is listed already.
+    const overwritten = Object.keys(unseen.values).filter((column) => !['completed_at', 'dropped_at'].includes(column) && current[column] !== (patch[column] ?? null));
     if (overwritten.length === 0) return;
     await this.raise(ConflictKind.overwritten, entity, id, {
       edit: this.performed.edit,

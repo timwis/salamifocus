@@ -739,6 +739,18 @@ describe('an edit on one device and a deletion on another', () => {
     assert.deepEqual(await about(sand, buy), []);
   });
 
+  it('lists reopening something deleted once, though it had been finished elsewhere too', async () => {
+    const taskId = await task('Paint');
+    // Completed and reopened on the phone while the desktop completed and then deleted it.
+    await desktop(OperationName.completeTask, alongside('tasks', taskId, 'completed_at'));
+    await desktop(OperationName.deleteTask, patch('tasks', taskId, { deleted_at: deletedAt }, { deleted_at: null, completed_at: deletedAt }));
+    await phone(OperationName.completeTask, patch('tasks', taskId, { completed_at: '2026-11-13T07:05:00.000Z' }, { completed_at: null }));
+
+    await phone(OperationName.reopenTask, patch('tasks', taskId, { completed_at: null }, { completed_at: '2026-11-13T07:05:00.000Z' }));
+
+    assert.deepEqual((await about(taskId)).map((c) => c.kind), ['deleted']);
+  });
+
   it('does the same for projects, folders and tags', async () => {
     const [projectId, folderId, tagId] = [await project(), crypto.randomUUID(), crypto.randomUUID()];
     await perform(OperationName.createFolder, { folderId, name: 'Home', parentId: null, position: 'a0' });

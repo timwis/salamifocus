@@ -1,7 +1,7 @@
-import { operationMetadata, OperationName, positionBetween, type Conflict } from '@salamifocus/domain';
+import { operationMetadata, OperationName, positionBetween, type Conflict, type RepeatMode } from '@salamifocus/domain';
 import type { Transaction } from '@powersync/web';
 import { db } from '../powersync.ts';
-import { moveTaskIn } from '../writes.ts';
+import { deviceTimeZone, moveTaskIn, setTaskRepeatIn } from '../writes.ts';
 
 // Dealing with a conflict is written together with marking it as dealt with, so neither happens without the other.
 
@@ -36,33 +36,32 @@ export function undoDeletion(conflict: Conflict, { entity, id }: { entity: strin
 
 const tables: Record<string, string> = { task: 'tasks', project: 'projects', folder: 'folders', tag: 'tags', setting: 'settings' };
 
-/** The operation that sets each column of an item, apart from where a task is, with the columns it sets together. */
-const setters: Record<string, { op: OperationName; columns: string[] }[]> = {
+/** The operation that sets each column of an item, apart from where a task is and how it repeats. */
+const setters: Record<string, { op: OperationName; column: string }[]> = {
   task: [
-    { op: OperationName.renameTask, columns: ['title'] },
-    { op: OperationName.editTaskNote, columns: ['note'] },
-    { op: OperationName.deferTask, columns: ['defer_until'] },
-    { op: OperationName.setTaskDue, columns: ['due_at'] },
-    { op: OperationName.setTaskRepeat, columns: ['repeat_mode', 'repeat_time_zone'] },
+    { op: OperationName.renameTask, column: 'title' },
+    { op: OperationName.editTaskNote, column: 'note' },
+    { op: OperationName.deferTask, column: 'defer_until' },
+    { op: OperationName.setTaskDue, column: 'due_at' },
   ],
   project: [
-    { op: OperationName.renameProject, columns: ['name'] },
-    { op: OperationName.moveProject, columns: ['folder_id'] },
-    { op: OperationName.deferProject, columns: ['defer_until'] },
-    { op: OperationName.setProjectDue, columns: ['due_at'] },
+    { op: OperationName.renameProject, column: 'name' },
+    { op: OperationName.moveProject, column: 'folder_id' },
+    { op: OperationName.deferProject, column: 'defer_until' },
+    { op: OperationName.setProjectDue, column: 'due_at' },
   ],
   folder: [
-    { op: OperationName.renameFolder, columns: ['name'] },
-    { op: OperationName.moveFolder, columns: ['parent_id'] },
+    { op: OperationName.renameFolder, column: 'name' },
+    { op: OperationName.moveFolder, column: 'parent_id' },
   ],
   tag: [
-    { op: OperationName.renameTag, columns: ['name'] },
-    { op: OperationName.moveTag, columns: ['parent_id'] },
+    { op: OperationName.renameTag, column: 'name' },
+    { op: OperationName.moveTag, column: 'parent_id' },
   ],
   setting: [
-    { op: OperationName.designateFolder, columns: ['personal_folder_id'] },
-    { op: OperationName.designateFolder, columns: ['work_folder_id'] },
-    { op: OperationName.designatePeopleTag, columns: ['people_tag_id'] },
+    { op: OperationName.designateFolder, column: 'personal_folder_id' },
+    { op: OperationName.designateFolder, column: 'work_folder_id' },
+    { op: OperationName.designatePeopleTag, column: 'people_tag_id' },
   ],
 };
 
@@ -71,23 +70,33 @@ export function restoreReplaced(conflict: Conflict) {
   const { entity, entityId: id } = conflict;
   const replaced = (conflict.details.changes[0]?.before ?? {}) as Record<string, string | null>;
   return db.writeTransaction(async (tx) => {
-    for (const { op, columns } of setters[entity] ?? []) {
-      const given = columns.filter((column) => column in replaced);
-      if (given.length === 0) continue;
-      const assignments = given.map((column) => `${column} = ?`).join(', ');
-      await tx.execute(`UPDATE ${tables[entity]} SET ${assignments}, _metadata = ? WHERE id = ?`, [...given.map((column) => replaced[column]), operationMetadata(op), id]);
+    for (const { op, column } of setters[entity] ?? []) {
+      if (column in replaced) await tx.execute(`UPDATE ${tables[entity]} SET ${column} = ?, _metadata = ? WHERE id = ?`, [replaced[column], operationMetadata(op), id]);
     }
-    if (entity === 'task') await putBack(tx, id, replaced);
+    if (entity === 'task') {
+      await restoreRepeat(tx, id, replaced);
+      await putBack(tx, id, replaced);
+    }
     await resolveIn(tx, conflict);
   });
 }
 
-/** Returns a task to the project, and the task above it, that it was moved away from. */
+/** Sets how a task repeats again. If it has stopped, that took away the time zone its dates were counted in, so they are counted in this device's. */
+async function restoreRepeat(tx: Transaction, taskId: string, replaced: Record<string, string | null>) {
+  if (replaced.repeat_mode === undefined && replaced.repeat_time_zone === undefined) return;
+  const task = await tx.get<{ repeat_mode: RepeatMode | null; repeat_time_zone: string | null }>('SELECT repeat_mode, repeat_time_zone FROM tasks WHERE id = ?', [taskId]);
+  const mode = replaced.repeat_mode === undefined ? task.repeat_mode : (replaced.repeat_mode as RepeatMode | null);
+  await setTaskRepeatIn(tx, taskId, mode, replaced.repeat_time_zone ?? task.repeat_time_zone ?? deviceTimeZone());
+}
+
+/** Returns a task to the project, and the task above it, that it was moved away from, unless it is back there already. */
 async function putBack(tx: Transaction, taskId: string, replaced: Record<string, string | null>) {
-  if (replaced.project_id !== undefined) await moveTaskIn(tx, taskId, replaced.project_id, operationMetadata(OperationName.moveTask));
-  const parentId = replaced.parent_id;
-  // Moving to another project has already taken it out from beneath anything.
-  if (parentId === undefined || (parentId === null && replaced.project_id !== undefined)) return;
+  const { parent_id: parentId } = replaced;
+  const placeOf = (id: string) => tx.getOptional<{ project_id: string | null; parent_id: string | null }>('SELECT project_id, parent_id FROM tasks WHERE id = ?', [id]);
+  // A task can only go beneath another in the same project, which the conflict leaves out if the edit did not change it.
+  const projectId = parentId ? (await placeOf(parentId))?.project_id : replaced.project_id;
+  if (projectId !== undefined && projectId !== (await placeOf(taskId))?.project_id) await moveTaskIn(tx, taskId, projectId, operationMetadata(OperationName.moveTask));
+  if (parentId === undefined || parentId === (await placeOf(taskId))?.parent_id) return;
   const { last } = await tx.get<{ last: string | null }>(
     'SELECT max(position) AS last FROM tasks WHERE parent_id IS ? AND project_id IS (SELECT project_id FROM tasks WHERE id = ?) AND id != ?',
     [parentId, taskId, taskId],

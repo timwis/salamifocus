@@ -96,12 +96,17 @@ export function completeTask(taskId: string, confirmed = false): Promise<Inside 
 
 /** Makes a task repeat monthly, counting its dates in this device's time zone, or with null stops it repeating. */
 export function setTaskRepeat(taskId: string, mode: RepeatMode | null) {
-  const timeZone = mode === null ? null : Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return write(OperationName.setTaskRepeat, 'UPDATE tasks SET repeat_mode = ?, repeat_time_zone = ?, repeat_day = CASE WHEN ? IS NULL THEN NULL ELSE repeat_day END, _metadata = ? WHERE id = ?', (m) => [
+  return db.writeTransaction((tx) => setTaskRepeatIn(tx, taskId, mode, deviceTimeZone()));
+}
+
+export const deviceTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export async function setTaskRepeatIn(tx: Transaction, taskId: string, mode: RepeatMode | null, timeZone: string) {
+  await tx.execute('UPDATE tasks SET repeat_mode = ?, repeat_time_zone = ?, repeat_day = CASE WHEN ? IS NULL THEN NULL ELSE repeat_day END, _metadata = ? WHERE id = ?', [
     mode,
-    timeZone,
+    mode === null ? null : timeZone,
     mode,
-    m,
+    operationMetadata(OperationName.setTaskRepeat),
     taskId,
   ]);
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { OperationName } from '@salamifocus/domain';
+import { OperationName, RepeatMode } from '@salamifocus/domain';
 import { SimulatedDevice } from '../support/device.ts';
 import { network, otherNetwork } from '../support/network.ts';
 import { server } from '../support/server.ts';
@@ -24,6 +24,7 @@ const uploaded = (page: Page) => expect(status(page)).toContainText('Online · A
 /** Goes to a task with the keyboard, since clicking its title would edit it. */
 async function goToRow(page: Page, title: string) {
   const outline = page.getByRole('main');
+  await expect(row(page, title)).toBeVisible();
   while ((await outline.locator('[data-key]:focus').count()) === 0) await page.keyboard.press('Tab');
   await page.keyboard.press('Home');
   const steps = await outline.locator('[data-key]').count();
@@ -42,6 +43,22 @@ async function writeNote(page: Page, title: string, note: string) {
   await taskRow(page, title).getByRole('button', { name: title, exact: true }).click();
   await page.getByRole('textbox', { name: 'Note' }).fill(note);
   await page.getByRole('textbox', { name: 'Note' }).press('ControlOrMeta+Enter');
+}
+
+async function throughApi(name: OperationName, args: object) {
+  const result = await server.execute({ opId: crypto.randomUUID(), name, args, actor: { type: 'user', id: 'owner' }, source: 'api' });
+  expect(result.outcome).toBe('applied');
+}
+
+/** Moves the task at `title` to a project by typing its name. */
+async function moveTo(page: Page, title: string, project: string) {
+  await goToRow(page, title);
+  await page.keyboard.press('p');
+  await page.keyboard.type(project);
+  await expect(page.getByRole('listbox', { name: 'Matching projects' }).getByRole('option')).toHaveText([project]);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(row(page, title)).toHaveCount(0);
 }
 
 test('two desktops that change one task offline keep both changes, or the last with the other to restore', async ({ page, browser }) => {
@@ -99,10 +116,6 @@ test('a change through the API while a desktop is offline is kept, or listed whe
   await network.offline();
   await expect(status(page)).toContainText('Offline');
   await writeNote(page, title, 'Ask for a long one');
-  const throughApi = async (name: OperationName, args: object) => {
-    const result = await server.execute({ opId: crypto.randomUUID(), name, args, actor: { type: 'user', id: 'owner' }, source: 'api' });
-    expect(result.outcome).toBe('applied');
-  };
   await throughApi(OperationName.editTaskNote, { taskId, note: 'Any van will do' });
   const renamed = `Order the big van ${run}`;
   await throughApi(OperationName.renameTask, { taskId, title: renamed });
@@ -116,6 +129,58 @@ test('a change through the API while a desktop is offline is kept, or listed whe
   await conflictAbout(page, renamed).getByRole('button', { name: 'Restore what was replaced' }).click();
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await server.task(taskId))?.note).toBe('Any van will do');
+});
+
+test('restoring what was replaced returns tasks to where they were put, and sets a repeat again', async ({ page }) => {
+  const phone = await SimulatedDevice.signIn();
+  const [garden, shed, garage] = [`Garden (${run})`, `Shed (${run})`, `Garage (${run})`];
+  const [hedge, borrow, sweep, tools] = [`Trim the hedge (${run})`, `Borrow a trimmer (${run})`, `Sweep the path (${run})`, `Sort the tools (${run})`];
+  const [{ projectId }, { projectId: shedId }, { projectId: garageId }] = [
+    await phone.createProject(garden, { position: 'a9c' }),
+    await phone.createProject(shed, { position: 'a9d' }),
+    await phone.createProject(garage, { position: 'a9e' }),
+  ];
+  const { taskId: hedgeId } = await phone.createTask(projectId, hedge, 'a0');
+  const { taskId: borrowId } = await phone.createTask(projectId, borrow, 'a1');
+  const { taskId: sweepId } = await phone.createTask(projectId, sweep, 'a2');
+  const { taskId: toolsId } = await phone.createTask(projectId, tools, 'a3');
+  await phone.repeat(sweepId, RepeatMode.fixed);
+  await signIn(page);
+  await open(page, `/projects/${projectId}`);
+  await expect(row(page, sweep)).toContainText('Repeats monthly');
+  await network.offline();
+  await expect(status(page)).toContainText('Offline');
+  await moveTo(page, borrow, shed);
+  await moveTo(page, tools, shed);
+  await goToRow(page, sweep);
+  await page.keyboard.press('Enter');
+  await page.getByRole('radio', { name: 'Doesn’t repeat' }).check();
+  await page.keyboard.press('Enter');
+  await expect(row(page, sweep)).not.toContainText('Repeats');
+  await throughApi(OperationName.nestTask, { taskId: borrowId, parentId: hedgeId, position: 'a0' });
+  await throughApi(OperationName.moveTask, { taskId: toolsId, projectId: garageId, position: 'a0' });
+  await throughApi(OperationName.setTaskRepeat, { taskId: sweepId, mode: RepeatMode.afterCompletion, timeZone: 'Europe/London' });
+
+  await network.online();
+  await uploaded(page);
+  await expect(conflictsButton(page)).toHaveText('3 conflicts');
+  // One of them is put right by hand first.
+  await open(page, `/projects/${shedId}`);
+  await moveTo(page, tools, garage);
+  await conflictsButton(page).click();
+  for (const title of [borrow, sweep, tools]) {
+    await conflictAbout(page, title).getByRole('button', { name: 'Restore what was replaced' }).click();
+    await expect(conflictAbout(page, title)).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');
+  await uploaded(page);
+
+  await open(page, `/projects/${projectId}`);
+  await expect.poll(() => shownOutline(page, garden)).toEqual(['Trim the hedge', '  Borrow a trimmer', 'Sweep the path']);
+  await expect(row(page, sweep)).toContainText('Repeats monthly after completion');
+  expect((await server.projects([garageId]))[0]?.tasks.map((t) => t.title)).toEqual([tools]);
+  // None of it was refused.
+  expect((await server.conflicts()).filter(({ entityId }) => [borrowId, sweepId, toolsId].includes(entityId))).toEqual([]);
 });
 
 test('two tasks each put beneath the other while apart form no loop, and the move refused is listed', async ({ page, browser }) => {
